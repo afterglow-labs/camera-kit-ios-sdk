@@ -2,6 +2,35 @@ import XCTest
 @testable import SCSDKCameraKitReferenceUI
 
 final class LensLayerStackTests: XCTestCase {
+    func testBothRailsStackInTapOrderUnderTheCarousel() {
+        var stack = LensLayerStack<String>()
+        stack.select("carousel", matches: ==)
+        var order = LensButtonOrder()
+        for index in [7, 22, 1, 7] { order.setEnabled(true, at: index) }
+        XCTAssertEqual(order.indices, [7, 22, 1])
+        stack.setPersistentBases(order.indices.map(LensButtonSide.label), buttonOrder: order)
+        XCTAssertEqual(stack.uniqueLayers(matches: ==), ["R8", "L3", "R2", "carousel"])
+
+        order.setEnabled(false, at: 7)
+        order.setEnabled(true, at: 7)
+        XCTAssertEqual(order.indices, [22, 1, 7])
+        XCTAssertEqual(stack.buttonOrder.indices, [7, 22, 1])
+        stack.setPersistentBases(order.indices.map(LensButtonSide.label), buttonOrder: order)
+        XCTAssertEqual(stack.uniqueLayers(matches: ==), ["L3", "R2", "R8", "carousel"])
+        stack.select("L3", matches: ==)
+        XCTAssertEqual(stack.uniqueLayers(matches: ==), ["R2", "R8", "L3"])
+        stack.reset()
+        XCTAssertTrue(stack.buttonOrder.indices.isEmpty)
+    }
+
+    func testStableSlotIDsWhenRestoringOrResizingTheRails() {
+        XCTAssertEqual(LensButtonOrder([29, 19, -1, 20, 30, 19]).indices, [29, 19, 20])
+        XCTAssertEqual(LensButtonSide.left.visibleIndices(count: 100), 20..<30)
+        XCTAssertEqual(LensButtonSide.right.visibleIndices(count: -1), 0..<0)
+        XCTAssertEqual(LensButtonSide.left.visibleIndices(count: 2).map(LensButtonSide.label), ["L1", "L2"])
+    }
+
+
     func testPersistentControlsStackWithPinnedBaseAndSelectedTop() {
         var stack = LensLayerStack<String>()
 

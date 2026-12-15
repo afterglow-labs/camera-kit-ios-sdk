@@ -225,6 +225,10 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         readLensState { noseAdjustmentsRequestedEnabled }
     }
 
+    /// Forward instructions like "tap" or "open your mouth" to the camera UI.
+    /// Set this before starting the session. App-owned messages are independent.
+    public var showsLensHints = true
+
     /// Whether Lenses are kept from playing sound such as music or effects. The microphone is unaffected.
     public private(set) var isLensAudioMuted = false
 
@@ -236,7 +240,33 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     }
 
     /// The customizable Lens buttons, numbered from 0.
-    public static let lensButtonIndices = 0..<20
+    public static let lensButtonIndices = 0..<LensButtonSide.left.indices.upperBound
+
+    /// Requested buttons from first applied to last, including those still resolving.
+    public var enabledLensButtonIndices: [Int] {
+        readLensState { lensButtonOrder.indices }
+    }
+
+    var lensButtonState: (lenses: [Lens?], enabled: [Int]) {
+        readLensState { (configuredLensButtonLenses, lensButtonOrder.indices) }
+    }
+
+    /// Restore all remembered layers in one operation, preserving their original activation order.
+    public func restoreLensButtonOrder(_ indices: [Int]) {
+        lensQueue.async { [weak self] in
+            guard let self, !self.lensOperationsStopped else { return }
+            let restored = LensButtonOrder(indices)
+            guard restored != self.lensButtonOrder else { return }
+            self.lensButtonOrder = restored
+            self.updateDesiredPersistentBases()
+            self.notifyControlsDidChange()
+            self.applyDesiredLensStackIfProcessorAvailable { [weak self] success in
+                guard let self, !success, self.pendingLensOperation == nil, !self.lensOperationsStopped else { return }
+                self.reconcileLensButtons()
+                self.notifyControlsDidChange()
+            }
+        }
+    }
 
     /// Whether the host app has assigned a Lens to customizable Lens button `index`.
     public func isLensButtonAvailable(at index: Int) -> Bool {
@@ -247,12 +277,12 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     /// Whether customizable Lens button `index`'s layer is requested for this camera session.
     public func isLensButtonEnabled(at index: Int) -> Bool {
         guard Self.lensButtonIndices.contains(index) else { return false }
-        return readLensState { lensButtonRequestedEnabled[index] }
+        return readLensState { lensButtonOrder.indices.contains(index) }
     }
 
     /// Confirmed active Lenses in Camera Kit application order: permanent controls, pinned base, then top.
     public var appliedLenses: [Lens] {
-        readLensState { activeLensStack.applied }
+        readLensState { activeLensStack.uniqueLayers(matches: lensesMatch) }
     }
 
     /// The currently selected Lens. A top Lens takes precedence over a pinned base.
@@ -520,7 +550,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
                     self.configuredNoseAdjustmentsLens = nil
                     self.noseAdjustmentsRequestedEnabled = false
                     self.configuredLensButtonLenses = self.configuredLensButtonLenses.map { _ in nil }
-                    self.lensButtonRequestedEnabled = self.lensButtonRequestedEnabled.map { _ in false }
+                    self.lensButtonOrder = LensButtonOrder()
                     DispatchQueue.main.async {
                         self.uiDelegate?.cameraControllerLensStackDidChange(self)
                         self.uiDelegate = nil
@@ -1337,7 +1367,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
             self.desiredLensStack.reset()
             self.retouchRequestedEnabled = false
             self.noseAdjustmentsRequestedEnabled = false
-            self.lensButtonRequestedEnabled = self.lensButtonRequestedEnabled.map { _ in false }
+            self.lensButtonOrder = LensButtonOrder()
             self.notifyControlsDidChange()
             self.enqueueLensOperationOnQueue(.clear(preserveStack: false, completion: completion))
         }
@@ -1575,10 +1605,12 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     public func lensProcessor(
         _ lensProcessor: LensProcessor, shouldDisplayHint hint: String, for lens: Lens, autohide: Bool
     ) {
+        guard showsLensHints else { return }
         uiDelegate?.cameraController(self, requestedHintDisplay: hint, for: lens, autohide: autohide)
     }
 
     public func lensProcessor(_ lensProcessor: LensProcessor, shouldHideAllHintsFor lens: Lens) {
+        guard showsLensHints else { return }
         uiDelegate?.cameraController(self, requestedHintHideFor: lens)
     }
 
@@ -1641,7 +1673,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     private var configuredNoseAdjustmentsLens: Lens?
     private var noseAdjustmentsRequestedEnabled = false
     private var configuredLensButtonLenses = [Lens?](repeating: nil, count: CameraController.lensButtonIndices.count)
-    private var lensButtonRequestedEnabled = [Bool](repeating: false, count: CameraController.lensButtonIndices.count)
+    private var lensButtonOrder = LensButtonOrder()
 
     private enum PermanentLensControl {
         case retouch
@@ -1713,11 +1745,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
                 return
             }
             if !success {
-                self.setPermanentLensRequested(
-                    self.activePersistentLens(matching: self.configuredLens(for: control)) != nil,
-                    for: control
-                )
-                self.updateDesiredPersistentBases()
+                self.recoverPermanentLensIfNeeded(control)
             }
             self.notifyControlsDidChange()
             completion?(success)
@@ -1759,11 +1787,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
                     return
                 }
                 if !success {
-                    self.setPermanentLensRequested(
-                        self.activePersistentLens(matching: self.configuredLens(for: control)) != nil,
-                        for: control
-                    )
-                    self.updateDesiredPersistentBases()
+                    self.recoverPermanentLensIfNeeded(control)
                 }
                 self.notifyControlsDidChange()
                 completion?(success)
@@ -1791,7 +1815,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         switch control {
         case .retouch: return retouchRequestedEnabled
         case .noseAdjustments: return noseAdjustmentsRequestedEnabled
-        case let .lensButton(index): return lensButtonRequestedEnabled[index]
+        case let .lensButton(index): return lensButtonOrder.indices.contains(index)
         }
     }
 
@@ -1799,25 +1823,37 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         switch control {
         case .retouch: retouchRequestedEnabled = enabled
         case .noseAdjustments: noseAdjustmentsRequestedEnabled = enabled
-        case let .lensButton(index): lensButtonRequestedEnabled[index] = enabled
+        case let .lensButton(index): lensButtonOrder.setEnabled(enabled, at: index)
         }
     }
 
     private func updateDesiredPersistentBases() {
-        let buttonLayers = Self.lensButtonIndices.map { index in
-            lensButtonRequestedEnabled[index] ? configuredLensButtonLenses[index] : nil
-        }
+        let buttonLayers = lensButtonOrder.indices.map { configuredLensButtonLenses[$0] }
         let layers = ([
             retouchRequestedEnabled ? configuredRetouchLens : nil,
             noseAdjustmentsRequestedEnabled ? configuredNoseAdjustmentsLens : nil,
         ] + buttonLayers).compactMap { $0 }
-        // Both buttons may hold the same Lens; it is applied once.
-        let uniqueLayers = layers.reduce(into: [Lens]()) { unique, lens in
-            if !unique.contains(where: { lensesMatch($0, lens) }) {
-                unique.append(lens)
-            }
+        desiredLensStack.setPersistentBases(layers, buttonOrder: lensButtonOrder)
+    }
+
+    /// A newer queued operation already incorporates the older request. Only roll back
+    /// a real processor failure, never a superseded operation or a camera teardown.
+    private func reconcileLensButtons() {
+        lensButtonOrder = LensButtonOrder(activeLensStack.buttonOrder.indices.filter { index in
+            guard let configured = configuredLensButtonLenses[index] else { return true }
+            return activePersistentLens(matching: configured) != nil
+        })
+        updateDesiredPersistentBases()
+    }
+
+    private func recoverPermanentLensIfNeeded(_ control: PermanentLensControl) {
+        guard pendingLensOperation == nil, !lensOperationsStopped else { return }
+        if case .lensButton = control {
+            reconcileLensButtons()
+        } else {
+            setPermanentLensRequested(activePersistentLens(matching: configuredLens(for: control)) != nil, for: control)
+            updateDesiredPersistentBases()
         }
-        desiredLensStack.setPersistentBases(uniqueLayers)
     }
 
     private func activePersistentLens(matching configuredLens: Lens?) -> Lens? {
@@ -1940,11 +1976,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         completion: @escaping (Bool) -> Void
     ) {
         // A button may hold the pinned or selected Lens; Camera Kit gets each Lens once.
-        let lenses = stack.applied.reduce(into: [Lens]()) { unique, lens in
-            if !unique.contains(where: { lensesMatch($0, lens) }) {
-                unique.append(lens)
-            }
-        }
+        let lenses = stack.uniqueLayers(matches: lensesMatch)
         switch lenses.count {
         case 0:
             processor.clear(completion: completion)
@@ -2090,7 +2122,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     }
 
     private func lensStacksMatch(_ lhs: LensLayerStack<Lens>, _ rhs: LensLayerStack<Lens>) -> Bool {
-        lhs.persistentBases.count == rhs.persistentBases.count
+        lhs.buttonOrder == rhs.buttonOrder && lhs.persistentBases.count == rhs.persistentBases.count
             && zip(lhs.persistentBases, rhs.persistentBases).allSatisfy {
                 lensesMatch($0.0, $0.1)
             }

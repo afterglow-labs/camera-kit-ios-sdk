@@ -54,6 +54,7 @@ public struct CameraView: View {
     private let hostTopInset: CGFloat
     private let toolbarAtTop: Bool
     private let visibleLensButtonCount: Int
+    private let visibleLeftLensButtonCount: Int
     private let captureButtonsInToolbar: Bool
     private let contentTopInset: CGFloat
     private let showsSnapAttribution: Bool
@@ -79,6 +80,7 @@ public struct CameraView: View {
         hostTopInset: CGFloat = 0,
         toolbarAtTop: Bool = false,
         visibleLensButtonCount: Int = 20,
+        visibleLeftLensButtonCount: Int = 10,
         captureButtonsInToolbar: Bool = false,
         contentTopInset: CGFloat = 0,
         showsSnapAttribution: Bool = true,
@@ -103,6 +105,7 @@ public struct CameraView: View {
         self.hostTopInset = hostTopInset
         self.toolbarAtTop = toolbarAtTop
         self.visibleLensButtonCount = visibleLensButtonCount
+        self.visibleLeftLensButtonCount = visibleLeftLensButtonCount
         self.captureButtonsInToolbar = captureButtonsInToolbar
         self.contentTopInset = contentTopInset
         self.showsSnapAttribution = showsSnapAttribution
@@ -141,6 +144,7 @@ public struct CameraView: View {
                         hostTopInset: hostTopInset,
                         toolbarAtTop: toolbarAtTop,
                         visibleLensButtonCount: visibleLensButtonCount,
+                        visibleLeftLensButtonCount: visibleLeftLensButtonCount,
                         captureButtonsInToolbar: captureButtonsInToolbar,
                         showsCaptureControls: captureChromeVisible,
                         onVideoRecorded: onVideoRecorded,
@@ -532,6 +536,7 @@ private struct CameraInclusiveControlsRepresentable: UIViewRepresentable {
     let hostTopInset: CGFloat
     let toolbarAtTop: Bool
     let visibleLensButtonCount: Int
+    let visibleLeftLensButtonCount: Int
     let captureButtonsInToolbar: Bool
     let showsCaptureControls: Bool
     let onVideoRecorded: ((URL) -> Void)?
@@ -556,6 +561,7 @@ private struct CameraInclusiveControlsRepresentable: UIViewRepresentable {
         view.apply(metrics: metrics, hostBottomInset: hostBottomInset, hostTopInset: hostTopInset, toolbarAtTop: toolbarAtTop)
         updateCaptureControls(in: view, coordinator: context.coordinator)
         view.cameraActionsView.visibleLensButtonCount = visibleLensButtonCount
+        view.cameraActionsView.visibleLeftLensButtonCount = visibleLeftLensButtonCount
         view.cameraActionsView.appearance = sideControlsAppearance
         view.updateAdjustmentAvailability(
             tone: state.toneMapAvailable || cameraController.isToneMapAdjustmentAvailable,
@@ -571,6 +577,7 @@ private struct CameraInclusiveControlsRepresentable: UIViewRepresentable {
         uiView.apply(metrics: metrics, hostBottomInset: hostBottomInset, hostTopInset: hostTopInset, toolbarAtTop: toolbarAtTop)
         updateCaptureControls(in: uiView, coordinator: context.coordinator)
         uiView.cameraActionsView.visibleLensButtonCount = visibleLensButtonCount
+        uiView.cameraActionsView.visibleLeftLensButtonCount = visibleLeftLensButtonCount
         uiView.cameraActionsView.appearance = sideControlsAppearance
         uiView.updateAdjustmentAvailability(
             tone: state.toneMapAvailable || cameraController.isToneMapAdjustmentAvailable,
@@ -601,25 +608,22 @@ private struct CameraInclusiveControlsRepresentable: UIViewRepresentable {
                 let height = host.view.heightAnchor.constraint(equalToConstant: 56 * metrics.scale)
                 height.priority = .init(999)
                 height.isActive = true
+                let width = host.view.widthAnchor.constraint(equalToConstant: 40 * metrics.scale)
+                width.isActive = true
+                coordinator.captureWidths[isPhoto] = width
                 coordinator.captureHeights[isPhoto] = height
                 coordinator.captureHosts[isPhoto] = host
             }
             let stack = isPhoto ? view.cameraActionsView.buttonStackView : view.cameraActionsView.lensButtonStackView
             // Keep the numbered lens group first, including with docked capture buttons.
-            let topIndex = isPhoto ? 0 : 1
+            let topIndex = 1
             let isAtCorrectEnd = toolbarAtTop ? stack.arrangedSubviews.dropFirst(topIndex).first === host.view : stack.arrangedSubviews.last === host.view
             if !isAtCorrectEnd {
                 stack.removeArrangedSubview(host.view)
                 host.view.removeFromSuperview()
                 stack.insertArrangedSubview(host.view, at: toolbarAtTop ? topIndex : stack.arrangedSubviews.count)
             }
-            if !isPhoto {
-                if coordinator.recordWidth == nil {
-                    coordinator.recordWidth = host.view.widthAnchor.constraint(equalToConstant: 40 * metrics.scale)
-                    coordinator.recordWidth?.isActive = true
-                }
-                coordinator.recordWidth?.constant = 40 * metrics.scale
-            }
+            coordinator.captureWidths[isPhoto]?.constant = 40 * metrics.scale
             coordinator.captureHeights[isPhoto]?.constant = 56 * metrics.scale
             host.view.isHidden = !captureButtonsInToolbar || !showsCaptureControls
         }
@@ -627,7 +631,7 @@ private struct CameraInclusiveControlsRepresentable: UIViewRepresentable {
 
     final class Coordinator: NSObject, FlashControlViewDelegate, AdjustmentControlViewDelegate {
         var captureHosts: [Bool: UIHostingController<LensFooter>] = [:]
-        var recordWidth: NSLayoutConstraint?
+        var captureWidths: [Bool: NSLayoutConstraint] = [:]
         var captureHeights: [Bool: NSLayoutConstraint] = [:]
         let state: CameraViewState
         let cameraController: CameraController

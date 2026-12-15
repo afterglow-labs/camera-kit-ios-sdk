@@ -76,7 +76,7 @@ open class CameraView: UIView {
             housing.removeFromSuperview()
             if captureButtonsInToolbar {
                 // The first row belongs to the expandable numbered lens group.
-                let topIndex = housing === photoHousing ? 0 : 1
+                let topIndex = 1
                 stack.insertArrangedSubview(housing, at: toolbarAtTop ? topIndex : stack.arrangedSubviews.count)
             } else {
                 captureControlsView.addArrangedSubview(housing)

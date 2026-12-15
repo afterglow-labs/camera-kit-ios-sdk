@@ -233,52 +233,69 @@ public class CameraActionsView: UIView {
     private lazy var extraSlots = (9...20).map {
         Self.lensSlotActionView(number: $0, identifier: "LensSlot\($0)ToggleButton")
     }
-    private let lensRows = UIStackView()
-    private lazy var rightGroup = makeLensGroup()
+    private lazy var leftSlots = (1...10).map {
+        Self.lensSlotActionView(number: $0, identifier: "LeftLensSlot\($0)ToggleButton")
+    }
+    private let rightRows = UIStackView()
+    private let leftRows = UIStackView()
+    private lazy var rightGroup = makeLensGroup(.right, column: rightRows)
+    private lazy var leftGroup = makeLensGroup(.left, column: leftRows)
 
     public var visibleLensButtonCount = 20 {
         didSet {
-            if oldValue != visibleLensButtonCount { updateLensRows() }
+            if oldValue != visibleLensButtonCount { updateLensRows(.right) }
         }
     }
 
-    private var slotCount: Int { min(max(visibleLensButtonCount, 0), lensButtonActionViews.count) }
+    public var visibleLeftLensButtonCount = 10 {
+        didSet {
+            if oldValue != visibleLeftLensButtonCount { updateLensRows(.left) }
+        }
+    }
 
-    private func updateLensRows() {
-        let count = slotCount
-        for row in lensRows.arrangedSubviews { row.removeFromSuperview() }
+    private func visibleIndices(_ side: LensButtonSide) -> Range<Int> {
+        side.visibleIndices(count: side == .left ? visibleLeftLensButtonCount : visibleLensButtonCount)
+    }
+
+    private func updateLensRows(_ side: LensButtonSide) {
+        let rows = side == .left ? leftRows : rightRows
+        let group = side == .left ? leftGroup : rightGroup
+        let indices = visibleIndices(side)
+        for row in rows.arrangedSubviews { row.removeFromSuperview() }
         let slots = lensButtonActionViews
-        for first in stride(from: 0, to: count, by: 2).reversed() {
-            let row = UIStackView(arrangedSubviews: Array(slots[first..<min(first + 2, count)]))
-            lensRows.addArrangedSubview(row)
+        for first in stride(from: indices.lowerBound, to: indices.upperBound, by: 2).reversed() {
+            let row = UIStackView(arrangedSubviews: Array(slots[first..<min(first + 2, indices.upperBound)]))
+            rows.addArrangedSubview(row)
         }
-        let label = count > 1 ? "1–\(count)" : "1"
-        rightGroup.toggleButton.setTitle(label, for: .normal)
-        rightGroup.toggleButton.accessibilityLabel = "Custom lens buttons " + label
-        rightGroup.isHidden = count == 0 || viewsToRestore != nil
-        if count == 0 {
-            rightGroup.toggleButton.isSelected = false
-            rightGroup.collapse()
+        let label = indices.count > 1 ? "1–\(indices.count)" : "1"
+        group.toggleButton.setTitle(label, for: .normal)
+        group.toggleButton.accessibilityLabel = (side == .left ? "Left" : "Right") + " lens buttons " + label
+        group.isHidden = indices.isEmpty || viewsToRestore != nil
+        if indices.isEmpty {
+            group.toggleButton.isSelected = false
+            group.collapse()
         }
-        updateGroupWidth()
+        updateGroupWidths()
     }
 
-    private func updateGroupWidth() {
-        let expanded = rightGroup.toggleButton.isSelected
-        rightGroup.toggleButton.accessibilityValue = expanded ? "Expanded" : "Collapsed"
-        stackWidthConstraints.last?.constant = 40 * layoutScale * (expanded && slotCount > 1 ? 2 : 1)
+    private func updateGroupWidths() {
+        for (side, constraint) in [(LensButtonSide.left, stackWidthConstraints.first), (.right, stackWidthConstraints.last)] {
+            let group = side == .left ? leftGroup : rightGroup
+            let expanded = group.toggleButton.isSelected
+            group.toggleButton.accessibilityValue = expanded ? "Expanded" : "Collapsed"
+            constraint?.constant = 40 * layoutScale * (expanded && visibleIndices(side).count > 1 ? 2 : 1)
+        }
     }
 
-    private func makeLensGroup() -> CameraConfigurableActionView {
+    private func makeLensGroup(_ side: LensButtonSide, column: UIStackView) -> CameraConfigurableActionView {
         let view = CameraConfigurableActionView()
         let button = view.toggleButton
         button.titleLabel?.font = .systemFont(ofSize: 11, weight: .bold)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
-        button.accessibilityIdentifier = "customLensButtons"
-        view.enableAction = { [weak self] in self?.updateGroupWidth() }
-        view.disableAction = { [weak self] in self?.updateGroupWidth() }
+        button.accessibilityIdentifier = side == .left ? "customLeftLensButtons" : "customLensButtons"
+        view.enableAction = { [weak self] in self?.updateGroupWidths() }
+        view.disableAction = { [weak self] in self?.updateGroupWidths() }
 
-        let column = lensRows
         column.axis = .vertical
         column.alignment = .leading
         column.translatesAutoresizingMaskIntoConstraints = false
@@ -299,7 +316,7 @@ public class CameraActionsView: UIView {
             column.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             fullHeight,
         ])
-        view.setExpansionAboveToggle(scroll)
+        view.setExpansionAboveToggle(scroll, alignment: side == .left ? .leading : .trailing)
         return view
     }
 
@@ -337,10 +354,11 @@ public class CameraActionsView: UIView {
     /// Camera settings stack (flip, flash, tone, portrait, HD), floating at the bottom leading edge.
     public lazy var buttonStackView: UIStackView = {
         let stackView = UIStackView(arrangedSubviews: [
-            flipCameraButton, flashActionView, toneMapActionView, portraitActionView, highDefinitionActionView,
+            leftGroup, flipCameraButton, flashActionView, toneMapActionView, portraitActionView, highDefinitionActionView,
         ])
         stackView.axis = .vertical
         stackView.spacing = 4
+        stackView.alignment = .leading
         stackView.setCustomSpacing(6, after: flashActionView)
         stackView.setCustomSpacing(6, after: toneMapActionView)
         stackView.setCustomSpacing(6, after: portraitActionView)
@@ -412,10 +430,16 @@ public class CameraActionsView: UIView {
     private func applyIconTint() {
         let actionViews = [
             flashActionView, toneMapActionView, portraitActionView, retouchActionView,
-            noseAdjustmentsActionView, lensAudioActionView, rightGroup,
-        ] + lensButtonActionViews
-        rightGroup.toggleButton.setTitleColor(appearance.iconTint, for: .normal)
-        rightGroup.toggleButton.setTitleColor(appearance.selectedIconTint, for: .selected)
+            noseAdjustmentsActionView, lensAudioActionView, rightGroup, leftGroup,
+        ]
+        for group in [leftGroup, rightGroup] {
+            group.toggleButton.setTitleColor(appearance.iconTint, for: .normal)
+            group.toggleButton.setTitleColor(appearance.selectedIconTint, for: .selected)
+        }
+        for (index, action) in lensButtonActionViews.enumerated() {
+            action.iconOutline = appearance.iconOutline
+            renderLensButton(at: index, button: action.toggleButton)
+        }
         for button in [flipCameraButton] + actionViews.flatMap({ [$0.toggleButton, $0.configurationButton] }) {
             button.tintColor = appearance.iconTint
             for (state, color) in [(UIControl.State.normal, appearance.iconTint), (.selected, appearance.selectedIconTint)] {
@@ -485,9 +509,11 @@ public class CameraActionsView: UIView {
     /// Hide all camera actions except camera flip while recording.
     public func collapse() {
         guard viewsToRestore == nil else { return }
-        rightGroup.toggleButton.isSelected = false
-        rightGroup.collapse()
-        updateGroupWidth()
+        for group in [leftGroup, rightGroup] {
+            group.toggleButton.isSelected = false
+            group.collapse()
+        }
+        updateGroupWidths()
         viewsToRestore = []
         let collapsible = buttonStackView.arrangedSubviews + lensButtonStackView.arrangedSubviews
         for subview in collapsible where subview !== flipCameraButton && !subview.isHidden {
@@ -506,7 +532,8 @@ public class CameraActionsView: UIView {
             }
         }
         viewsToRestore = nil
-        rightGroup.isHidden = slotCount == 0
+        rightGroup.isHidden = visibleIndices(.right).isEmpty
+        leftGroup.isHidden = visibleIndices(.left).isEmpty
     }
 
     // MARK: Init
@@ -580,8 +607,7 @@ public class CameraActionsView: UIView {
             ? metrics.sideControlsEdgeInset : -metrics.sideControlsEdgeInset }
         stackBottomConstraints.forEach { $0.constant = -metrics.sideControlsBottomGap }
         stackTopConstraints.forEach { $0.constant = metrics.sideControlsBottomGap }
-        stackWidthConstraints.first?.constant = 40 * scale
-        updateGroupWidth()
+        updateGroupWidths()
         housingOverhangConstraints.forEach { $0.constant = ($0.constant < 0 ? -32 : 32) * scale }
         buttonStackHousingView.layer.cornerRadius = 8 * scale
         lensButtonStackHousingView.layer.cornerRadius = 8 * scale
@@ -594,7 +620,7 @@ public class CameraActionsView: UIView {
             portraitActionView,
             retouchActionView,
             noseAdjustmentsActionView,
-            rightGroup, lensAudioActionView, highDefinitionActionView,
+            leftGroup, rightGroup, lensAudioActionView, highDefinitionActionView,
         ] + lensButtonActionViews {
             actionView.apply(scale: scale)
         }
@@ -606,10 +632,10 @@ public class CameraActionsView: UIView {
     public static let emptyLensButtonHint = "Assign a Lens in Settings ▸ Lenses, or hold the search button."
 
     private var lensButtonActionViews: [CameraConfigurableActionView] {
-        [lensSlotOneActionView, lensSlotTwoActionView, lensSlotThreeActionView, lensSlotFourActionView, lensSlotFiveActionView, lensSlotSixActionView, lensSlotSevenActionView, lensSlotEightActionView] + extraSlots
+        [lensSlotOneActionView, lensSlotTwoActionView, lensSlotThreeActionView, lensSlotFourActionView, lensSlotFiveActionView, lensSlotSixActionView, lensSlotSevenActionView, lensSlotEightActionView] + extraSlots + leftSlots
     }
 
-    /// Connects buttons 1 through 20 and the Lens audio button to `controller`. Lens buttons switch their
+    /// Connects both sets of buttons and the Lens audio button to `controller`. Lens buttons switch their
     /// assigned Lens layer on or off, and an empty one shows `emptyLensButtonHint` through `showHint`.
     public func connectLensButtons(to controller: CameraController, showHint: @escaping (String) -> Void) {
         lensAudioActionView.enableAction = { [weak controller] in
@@ -640,11 +666,88 @@ public class CameraActionsView: UIView {
         lensAudioActionView.toggleButton.isSelected = controller.isLensAudioMuted
         lensAudioActionView.toggleButton.accessibilityLabel =
             controller.isLensAudioMuted ? "Unmute Lens Audio" : "Mute Lens Audio"
-        for (index, action) in lensButtonActionViews.enumerated() {
-            let available = controller.isLensButtonAvailable(at: index)
-            action.toggleButton.isSelected = available && controller.isLensButtonEnabled(at: index)
-            action.toggleButton.alpha = available ? 1 : 0.45
+        let state = controller.lensButtonState
+        let buttons = lensButtonActionViews.map(\.toggleButton)
+        for (index, button) in buttons.enumerated() {
+            let lens = state.lenses[index]
+            button.isSelected = lens != nil && state.enabled.contains(index)
+            button.alpha = lens != nil ? 1 : 0.45
+            button.accessibilityLabel = "Lens Slot " + LensButtonSide.label(for: index)
+                + (lens.map { ", " + ($0.name ?? $0.id) } ?? ", empty")
         }
+        updateLensThumbnails(state.lenses.map { $0?.iconUrl }, buttons: buttons)
+    }
+
+    private let thumbnailLoader = DefaultCarouselImageLoader(maximumPixelDimension: 128, cacheCountLimit: 30)
+    private var thumbnailURLs = [URL?](repeating: nil, count: CameraController.lensButtonIndices.count)
+    private var thumbnails: [URL: UIImage] = [:]
+
+    /// One request per URL, including when the same assignment appears on both sides.
+    private func updateLensThumbnails(_ urls: [URL?], buttons: [UIButton]) {
+        guard thumbnailURLs != urls else { return }
+        let previous = thumbnailURLs
+        thumbnailURLs = urls
+        let oldURLs = Set(previous.compactMap { $0 })
+        let newURLs = Set(urls.compactMap { $0 })
+        for url in oldURLs.subtracting(newURLs) {
+            thumbnailLoader.cancelImageLoad(from: url)
+            thumbnails[url] = nil
+        }
+        for index in urls.indices where previous[index] != urls[index] {
+            renderLensButton(at: index, button: buttons[index])
+        }
+        for url in newURLs.subtracting(oldURLs) {
+            thumbnailLoader.loadImage(url: url) { [weak self] image, _ in
+                guard let self, let image, self.thumbnailURLs.contains(url) else { return }
+                self.thumbnails[url] = image
+                for (index, action) in self.lensButtonActionViews.enumerated() where self.thumbnailURLs[index] == url {
+                    self.renderLensButton(at: index, button: action.toggleButton)
+                }
+            }
+        }
+    }
+
+    private func renderLensButton(at index: Int, button: UIButton) {
+        if let url = thumbnailURLs[index], let image = thumbnails[url] {
+            button.setImage(Self.thumbnail(image, selection: nil), for: .normal)
+            button.setImage(Self.thumbnail(image, selection: appearance.selectedIconTint), for: .selected)
+        } else {
+            let number = LensButtonSide.number(for: index)
+            Self.setNumber(number, on: button, tint: appearance.iconTint, selection: appearance.selectedIconTint)
+        }
+    }
+
+    private static func thumbnail(_ image: UIImage, selection: UIColor?) -> UIImage {
+        let size = CGSize(width: 38, height: 38)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let circle = UIBezierPath(ovalIn: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2))
+            let scale = 34 / max(1, min(image.size.width, image.size.height))
+            let width = image.size.width * scale
+            let height = image.size.height * scale
+            context.cgContext.saveGState()
+            circle.addClip()
+            image.draw(in: CGRect(x: (38 - width) / 2, y: (38 - height) / 2, width: width, height: height))
+            context.cgContext.restoreGState()
+            (selection ?? UIColor.white.withAlphaComponent(0.7)).setStroke()
+            circle.lineWidth = selection == nil ? 1 : 3
+            circle.stroke()
+            if let selection {
+                let badge = UIBezierPath(ovalIn: CGRect(x: 23, y: 23, width: 15, height: 15))
+                UIColor.black.setFill()
+                badge.fill()
+                selection.setStroke()
+                badge.stroke()
+                let check = UIBezierPath()
+                check.move(to: CGPoint(x: 27, y: 30))
+                check.addLine(to: CGPoint(x: 30, y: 33))
+                check.addLine(to: CGPoint(x: 34, y: 28))
+                check.lineWidth = 2
+                check.lineCapStyle = .round
+                check.lineJoinStyle = .round
+                UIColor.white.setStroke()
+                check.stroke()
+            }
+        }.withRenderingMode(.alwaysOriginal)
     }
 
     private static func lensSlotActionView(number: Int, identifier: String) -> CameraConfigurableActionView {
@@ -652,15 +755,18 @@ public class CameraActionsView: UIView {
         view.configurable = false
         view.toggleButton.accessibilityIdentifier = identifier
         view.toggleButton.accessibilityLabel = "Lens Slot \(number)"
-        view.toggleButton.tintColor = .white
-        if let image = UIImage(
+        setNumber(number, on: view.toggleButton, tint: .white, selection: .white)
+        return view
+    }
+
+    private static func setNumber(_ number: Int, on button: UIButton, tint: UIColor, selection: UIColor) {
+        let image = UIImage(
             systemName: "\(number).circle",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
-        ) {
-            view.toggleButton.setImage(image, for: .normal)
-            view.toggleButton.setImage(image.circleHighlightedImage(radius: 20, color: .white), for: .selected)
-        }
-        return view
+        )
+        button.setImage(image?.withTintColor(tint, renderingMode: .alwaysOriginal), for: .normal)
+        button.setImage(image?.circleHighlightedImage(radius: 20, color: .white)?
+            .withTintColor(selection, renderingMode: .alwaysOriginal), for: .selected)
     }
 
     private static func highDefinitionButtonImage(selected: Bool, tint: UIColor, outline: UIColor?) -> UIImage {
@@ -764,8 +870,14 @@ extension CameraActionsView {
         NSLayoutConstraint.activate(stackEdgeConstraints + stackWidthConstraints + bottomDockConstraints)
         let flipCameraHeightConstraint = flipCameraButton.heightAnchor.constraint(equalToConstant: 40)
         self.flipCameraHeightConstraint = flipCameraHeightConstraint
-        NSLayoutConstraint.activate([flipCameraHeightConstraint, rightGroup.widthAnchor.constraint(equalTo: lensButtonStackView.widthAnchor)])
-        updateLensRows()
+        NSLayoutConstraint.activate([
+            flipCameraHeightConstraint,
+            flipCameraButton.widthAnchor.constraint(equalTo: flipCameraButton.heightAnchor),
+            leftGroup.widthAnchor.constraint(equalTo: buttonStackView.widthAnchor),
+            rightGroup.widthAnchor.constraint(equalTo: lensButtonStackView.widthAnchor),
+        ])
+        updateLensRows(.right)
+        updateLensRows(.left)
     }
 }
 

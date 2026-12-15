@@ -79,12 +79,12 @@ public class CameraConfigurableActionView: UIView {
     private var customExpansion: UIView?
     private var expansionView: UIView { customExpansion ?? configurationButton }
 
-    func setExpansionAboveToggle(_ content: UIView) {
+    func setExpansionAboveToggle(_ content: UIView, alignment: UIStackView.Alignment) {
         customExpansion?.removeFromSuperview()
         customExpansion = content
         configurationButton.isHidden = true
         content.isHidden = !toggleButton.isSelected || !configurable
-        buttonStackView.alignment = .trailing
+        buttonStackView.alignment = alignment
         buttonStackView.insertArrangedSubview(content, at: 0)
         content.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
     }

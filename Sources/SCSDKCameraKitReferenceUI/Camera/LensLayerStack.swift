@@ -1,5 +1,44 @@
+/// Keep the original right-hand identifiers stable when the left rail is enabled or resized.
+public enum LensButtonSide: CaseIterable {
+    case right, left
+
+    public var indices: Range<Int> { self == .right ? 0..<20 : 20..<30 }
+
+    public func visibleIndices(count: Int) -> Range<Int> {
+        indices.prefix(max(0, count))
+    }
+
+    static func number(for index: Int) -> Int {
+        index - (left.indices.contains(index) ? left.indices.lowerBound : right.indices.lowerBound) + 1
+    }
+
+    public static func label(for index: Int) -> String {
+        (left.indices.contains(index) ? "L" : "R") + String(number(for: index))
+    }
+}
+
+/// Button position identifies the assignment. Activation order determines the layer.
+struct LensButtonOrder: Equatable {
+    private(set) var indices: [Int] = []
+
+    init(_ saved: [Int] = []) {
+        for index in saved where LensButtonSide.allCases.contains(where: { $0.indices.contains(index) }) {
+            setEnabled(true, at: index)
+        }
+    }
+
+    mutating func setEnabled(_ enabled: Bool, at index: Int) {
+        if enabled {
+            if !indices.contains(index) { indices.append(index) }
+        } else {
+            indices.removeAll { $0 == index }
+        }
+    }
+}
+
 struct LensLayerStack<Element> {
     private(set) var persistentBases: [Element] = []
+    private(set) var buttonOrder = LensButtonOrder()
     private(set) var pinnedBase: Element?
     private(set) var selectedTop: Element?
 
@@ -11,8 +50,18 @@ struct LensLayerStack<Element> {
         persistentBases + [pinnedBase, selectedTop].compactMap { $0 }
     }
 
-    mutating func setPersistentBases(_ elements: [Element]) {
+    /// Resolve a duplicate in favor of its topmost occurrence, including the carousel.
+    func uniqueLayers(matches: (Element, Element) -> Bool) -> [Element] {
+        var result: [Element] = []
+        for lens in applied.reversed() where !result.contains(where: { matches($0, lens) }) {
+            result.append(lens)
+        }
+        return result.reversed()
+    }
+
+    mutating func setPersistentBases(_ elements: [Element], buttonOrder: LensButtonOrder = .init()) {
         persistentBases = elements
+        self.buttonOrder = buttonOrder
     }
 
     mutating func select(_ element: Element, matches: (Element, Element) -> Bool) {
@@ -61,6 +110,7 @@ struct LensLayerStack<Element> {
 
     mutating func reset() {
         persistentBases.removeAll()
+        buttonOrder = .init()
         pinnedBase = nil
         selectedTop = nil
     }
