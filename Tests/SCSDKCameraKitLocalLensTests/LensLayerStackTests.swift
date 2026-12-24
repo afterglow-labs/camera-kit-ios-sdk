@@ -24,17 +24,46 @@ final class LensLayerStackTests: XCTestCase {
     }
 
     func testStableSlotIDsWhenRestoringOrResizingTheRails() {
-        XCTAssertEqual(LensButtonOrder([29, 19, -1, 20, 30, 19, 59, 60]).indices, [29, 19, 20, 30, 59])
-        XCTAssertEqual(Array(LensButtonSide.left.visibleIndices(count: 100)), Array(20..<30))
+        XCTAssertEqual(LensButtonOrder([29, 19, -1, 20, 30, 19, 59, 60, 99, 100]).indices,
+                       [29, 19, 20, 30, 59, 60, 99])
+        XCTAssertEqual(Array(LensButtonSide.left.visibleIndices(count: 100)), Array(20..<30) + Array(70..<100))
         XCTAssertTrue(LensButtonSide.right.visibleIndices(count: -1).isEmpty)
         XCTAssertEqual(LensButtonSide.left.visibleIndices(count: 2).map(LensButtonSide.label), ["L1", "L2"])
         XCTAssertEqual(LensButtonSide.right.visibleIndices(count: 100).map(LensButtonSide.label),
-                       (1...50).map { "R\($0)" })
+                       (1...60).map { "R\($0)" })
         XCTAssertEqual(LensButtonSide.right.visibleIndices(count: 21).last, 30)
         XCTAssertEqual([0, 19, 20, 29, 30, 59].map(LensButtonSide.label), ["R1", "R20", "L1", "L10", "R21", "R50"])
+        XCTAssertEqual([60, 69, 70, 99].map(LensButtonSide.label), ["R51", "R60", "L11", "L40"])
         XCTAssertEqual(LensButtonSide.allCases.flatMap(\.indices).sorted(), Array(CameraController.lensButtonIndices))
     }
 
+
+    func testColumnsUseVisibleAssignmentsAndSortEachSideWithoutRenumbering() {
+        let right = LensButtonSide.right
+        XCTAssertEqual(right.columns(count: 60, sortNames: []).map(\.count), [20, 20, 20])
+        XCTAssertEqual(LensButtonSide.left.columns(count: 40, sortNames: []).map(\.count), [20, 20])
+        XCTAssertEqual(right.columns(count: 21, sortNames: []).map(\.count), [20, 1])
+        var names = [String?](repeating: nil, count: 100)
+        names[1] = "Glow 12"
+        names[3] = "Glow 2"
+        names[20] = "A"
+        names[30] = "Glow 2"
+        names[69] = "Bronze"
+        let sorted = right.columns(count: 60, sortNames: names).flatMap { $0 }
+        XCTAssertEqual(Array(sorted.prefix(5)), [69, 3, 30, 1, 0])
+        XCTAssertEqual(sorted.sorted(), right.indices)
+        XCTAssertEqual(right.columns(count: 4, sortNames: names), [[3, 1, 0, 2]])
+    }
+
+    func testMovingAndSwappingPreservesTheActiveLensesInTapOrder() {
+        var stack = LensLayerStack<String>()
+        stack.setPersistentBases(["A", "B", "C"], buttonOrder: LensButtonOrder([69, 20, 0]))
+        stack.swapSlots(69, 99)
+        XCTAssertEqual(stack.buttonOrder.indices, [99, 20, 0])
+        stack.swapSlots(20, 99)
+        XCTAssertEqual(stack.buttonOrder.indices, [20, 99, 0])
+        XCTAssertEqual(stack.applied, ["A", "B", "C"])
+    }
 
     func testPersistentControlsStackWithPinnedBaseAndSelectedTop() {
         var stack = LensLayerStack<String>()

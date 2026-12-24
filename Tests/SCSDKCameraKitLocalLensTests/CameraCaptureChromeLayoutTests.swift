@@ -145,53 +145,73 @@ final class CameraCaptureChromeLayoutTests: XCTestCase {
         }
     }
 
-    func testLensColumnsStayOneButtonWideAndScrollIndependently() throws {
+    @MainActor
+    func testLensColumnsWrapIndependentlyAndKeepRealButtons() throws {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 812))
-        let host = UIViewController()
-        window.rootViewController = host
+        window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         let actions = CameraActionsView(frame: CGRect(x: 0, y: 0, width: 375, height: 500))
-        host.view.addSubview(actions)
-        let scale = CameraCaptureChromeLayout.metrics(for: CGSize(width: 375, height: 812)).scale
-        actions.apply(scale: scale)
+        window.rootViewController?.view.addSubview(actions)
+        actions.apply(scale: CameraCaptureChromeLayout.metrics(for: CGSize(width: 375, height: 812)).scale)
         let right = try XCTUnwrap(actions.lensButtonStackView.arrangedSubviews.first as? CameraConfigurableActionView)
         let left = try XCTUnwrap(actions.buttonStackView.arrangedSubviews.first as? CameraConfigurableActionView)
-        let width = 40 * scale
         for group in [right, left] {
             group.toggleButton.isSelected = true
             group.expand()
         }
-        window.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-
-        func scrollView(in view: UIView) -> UIScrollView? {
-            if let scroll = view as? UIScrollView { return scroll }
-            return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
-        }
-        let rightScroll = try XCTUnwrap(scrollView(in: right))
-        let leftScroll = try XCTUnwrap(scrollView(in: left))
-        for (scroll, count) in [(rightScroll, 50), (leftScroll, 10)] {
-            XCTAssertEqual(scroll.bounds.width, width, accuracy: 0.5)
-            XCTAssertEqual(scroll.contentSize.width, width, accuracy: 0.5)
-            XCTAssertEqual(scroll.contentSize.height, CGFloat(count) * width, accuracy: 1)
-            XCTAssertGreaterThan(scroll.bounds.height, 0)
-            XCTAssertEqual(scroll.contentOffset.y, max(0, scroll.contentSize.height - scroll.bounds.height), accuracy: 1)
-        }
-        XCTAssertGreaterThan(rightScroll.contentSize.height, rightScroll.bounds.height)
-        let leftOffset = leftScroll.contentOffset
-        rightScroll.contentOffset = .zero
         actions.layoutIfNeeded()
-        XCTAssertEqual(rightScroll.contentOffset.y, 0, accuracy: 0.5)
-        XCTAssertEqual(leftScroll.contentOffset, leftOffset)
-        XCTAssertEqual(actions.lensSlotOneActionView.frame.maxY, rightScroll.contentSize.height, accuracy: 1)
-
+        let panels = actions.subviews.compactMap { $0 as? LensButtonPanel }
+        let columns = panels.flatMap { $0.subviews.compactMap { $0 as? UIScrollView } }
+        XCTAssertEqual(columns.count, 5)
+        let offsets = columns.map(\.contentOffset)
+        for (index, scroll) in columns.enumerated() {
+            let buttons = scroll.subviews.compactMap { $0 as? CameraConfigurableActionView }
+            XCTAssertEqual(buttons.count, 20)
+            XCTAssertGreaterThan(scroll.bounds.height, 0)
+            let step = scroll.bounds.height / 10
+            let rect = scroll.convert(scroll.bounds, to: actions)
+            XCTAssertTrue(actions.bounds.insetBy(dx: -1, dy: -1).contains(rect))
+            for other in columns where other !== scroll {
+                XCTAssertFalse(rect.insetBy(dx: 1, dy: 1).intersects(other.convert(other.bounds, to: actions)))
+            }
+            func visible() -> [Int] {
+                scroll.layoutIfNeeded()
+                return buttons.indices.filter { scroll.bounds.contains(buttons[$0].center) }
+            }
+            XCTAssertEqual(visible(), Array(0..<10))
+            XCTAssertTrue(buttons.allSatisfy { $0.toggleButton.image(for: .normal) != nil })
+            for direction: CGFloat in [-1, 1] {
+                var reached = Set<Int>()
+                for _ in 0..<120 {
+                    scroll.contentOffset.y += step * direction
+                    let shown = visible()
+                    XCTAssertEqual(shown.count, 10)
+                    reached.formUnion(shown)
+                }
+                XCTAssertEqual(reached, Set(0..<20))
+                XCTAssertEqual(visible(), Array(0..<10))
+            }
+            scroll.contentOffset.y += step
+            XCTAssertEqual(visible(), Array(0..<9) + [19])
+            let hit = actions.hitTest(buttons[19].convert(CGPoint(x: 20, y: 20), to: actions), with: nil)
+            XCTAssertTrue(hit === buttons[19].toggleButton)
+            for other in columns.indices where other > index { XCTAssertEqual(columns[other].contentOffset, offsets[other]) }
+        }
         actions.visibleLensButtonCount = 0
         XCTAssertTrue(right.isHidden)
         XCTAssertFalse(left.isHidden)
         actions.visibleLensButtonCount = 21
         XCTAssertFalse(right.isHidden)
         XCTAssertEqual(right.toggleButton.title(for: .normal), "1–21")
+        actions.layoutIfNeeded()
+        let partial = try XCTUnwrap(panels.flatMap(\.subviews).first {
+            $0.accessibilityIdentifier == "rightLensButtonScroll2"
+        } as? UIScrollView)
+        XCTAssertFalse(partial.isScrollEnabled)
+        right.collapse()
+        actions.layoutIfNeeded()
+        XCTAssertEqual(partial.superview?.bounds.height, 0)
     }
 
     func testAttributionContentRemainsInsideItsBounds() {

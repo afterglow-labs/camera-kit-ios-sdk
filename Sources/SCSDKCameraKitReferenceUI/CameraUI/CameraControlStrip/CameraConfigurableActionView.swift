@@ -100,7 +100,8 @@ public class CameraConfigurableActionView: UIView {
     // Show the configuration button for the action, along with the blurred background.
     public func expand() {
         expansionView.isHidden = false
-        blurEffectView.isHidden = false
+        // Lens panels use the themed housing across every column.
+        blurEffectView.isHidden = customExpansion != nil
     }
 
     // MARK: Init

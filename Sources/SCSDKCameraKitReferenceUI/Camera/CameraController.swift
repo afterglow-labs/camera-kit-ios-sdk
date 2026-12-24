@@ -1225,6 +1225,29 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         configurePermanentLens(lens, control: .lensButton(index), completion: completion)
     }
 
+    /// Move or swap two assignments without toggling either lens or changing layer order.
+    public func swapLensButtons(_ source: Int, _ destination: Int) {
+        guard source != destination, Self.lensButtonIndices.contains(source),
+              Self.lensButtonIndices.contains(destination) else { return }
+        lensQueue.async { [weak self] in
+            guard let self, !self.lensOperationsStopped else { return }
+            self.configuredLensButtonLenses.swapAt(source, destination)
+            self.lensButtonOrder.swapSlots(source, destination)
+            self.activeLensStack.swapSlots(source, destination)
+            self.desiredLensStack.swapSlots(source, destination)
+            // An in-flight apply contains the previous IDs. Queue the same layers with
+            // the current IDs so its completion cannot restore stale button state.
+            if self.lensOperationInFlight, self.pendingLensOperation == nil {
+                self.applyDesiredLensStackIfProcessorAvailable(completion: nil)
+            } else if case let .apply(stack, completion) = self.pendingLensOperation {
+                var updated = stack
+                updated.swapSlots(source, destination)
+                self.pendingLensOperation = .apply(stack: updated, completion: completion)
+            }
+            self.notifyControlsDidChange()
+        }
+    }
+
     /// Enables or disables customizable Lens button `index`'s layer without changing other Lens layers.
     public func setLensButtonEnabled(_ enabled: Bool, at index: Int, completion: ((Bool) -> Void)? = nil) {
         guard Self.lensButtonIndices.contains(index) else {

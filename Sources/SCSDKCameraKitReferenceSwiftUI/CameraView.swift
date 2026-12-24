@@ -55,6 +55,7 @@ public struct CameraView: View {
     private let toolbarAtTop: Bool
     private let visibleLensButtonCount: Int
     private let visibleLeftLensButtonCount: Int
+    private let lensButtonSortNames: [String?]
     private let captureButtonsInToolbar: Bool
     private let contentTopInset: CGFloat
     private let showsSnapAttribution: Bool
@@ -81,6 +82,7 @@ public struct CameraView: View {
         toolbarAtTop: Bool = false,
         visibleLensButtonCount: Int = LensButtonSide.right.indices.count,
         visibleLeftLensButtonCount: Int = LensButtonSide.left.indices.count,
+        lensButtonSortNames: [String?] = [],
         captureButtonsInToolbar: Bool = false,
         contentTopInset: CGFloat = 0,
         showsSnapAttribution: Bool = true,
@@ -106,6 +108,7 @@ public struct CameraView: View {
         self.toolbarAtTop = toolbarAtTop
         self.visibleLensButtonCount = visibleLensButtonCount
         self.visibleLeftLensButtonCount = visibleLeftLensButtonCount
+        self.lensButtonSortNames = lensButtonSortNames
         self.captureButtonsInToolbar = captureButtonsInToolbar
         self.contentTopInset = contentTopInset
         self.showsSnapAttribution = showsSnapAttribution
@@ -145,6 +148,7 @@ public struct CameraView: View {
                         toolbarAtTop: toolbarAtTop,
                         visibleLensButtonCount: visibleLensButtonCount,
                         visibleLeftLensButtonCount: visibleLeftLensButtonCount,
+                        lensButtonSortNames: lensButtonSortNames,
                         captureButtonsInToolbar: captureButtonsInToolbar,
                         showsCaptureControls: captureChromeVisible,
                         onVideoRecorded: onVideoRecorded,
@@ -537,6 +541,7 @@ private struct CameraInclusiveControlsRepresentable: UIViewRepresentable {
     let toolbarAtTop: Bool
     let visibleLensButtonCount: Int
     let visibleLeftLensButtonCount: Int
+    let lensButtonSortNames: [String?]
     let captureButtonsInToolbar: Bool
     let showsCaptureControls: Bool
     let onVideoRecorded: ((URL) -> Void)?
@@ -562,6 +567,7 @@ private struct CameraInclusiveControlsRepresentable: UIViewRepresentable {
         updateCaptureControls(in: view, coordinator: context.coordinator)
         view.cameraActionsView.visibleLensButtonCount = visibleLensButtonCount
         view.cameraActionsView.visibleLeftLensButtonCount = visibleLeftLensButtonCount
+        view.cameraActionsView.lensButtonSortNames = lensButtonSortNames
         view.cameraActionsView.appearance = sideControlsAppearance
         view.updateAdjustmentAvailability(
             tone: state.toneMapAvailable || cameraController.isToneMapAdjustmentAvailable,
@@ -578,6 +584,7 @@ private struct CameraInclusiveControlsRepresentable: UIViewRepresentable {
         updateCaptureControls(in: uiView, coordinator: context.coordinator)
         uiView.cameraActionsView.visibleLensButtonCount = visibleLensButtonCount
         uiView.cameraActionsView.visibleLeftLensButtonCount = visibleLeftLensButtonCount
+        uiView.cameraActionsView.lensButtonSortNames = lensButtonSortNames
         uiView.cameraActionsView.appearance = sideControlsAppearance
         uiView.updateAdjustmentAvailability(
             tone: state.toneMapAvailable || cameraController.isToneMapAdjustmentAvailable,

@@ -230,10 +230,19 @@ public class CameraActionsView: UIView {
         identifier: CameraElements.lensSlotEightToggleButton.id
     )
 
-    private let rightRows = UIStackView()
-    private let leftRows = UIStackView()
-    private lazy var rightGroup = makeLensGroup(.right, column: rightRows)
-    private lazy var leftGroup = makeLensGroup(.left, column: leftRows)
+    private let rightColumns = LensButtonPanel(side: .right)
+    private let leftColumns = LensButtonPanel(side: .left)
+    private lazy var rightGroup = makeLensGroup(.right, panel: rightColumns)
+    private lazy var leftGroup = makeLensGroup(.left, panel: leftColumns)
+
+    /// Supply assignment names indexed by stored slot ID for A–Z order, or an empty array for number order.
+    public var lensButtonSortNames: [String?] = [] {
+        didSet {
+            guard oldValue != lensButtonSortNames else { return }
+            updateLensRows(.left)
+            updateLensRows(.right)
+        }
+    }
 
     public var visibleLensButtonCount = LensButtonSide.right.indices.count {
         didSet {
@@ -252,14 +261,11 @@ public class CameraActionsView: UIView {
     }
 
     private func updateLensRows(_ side: LensButtonSide) {
-        let rows = side == .left ? leftRows : rightRows
+        let panel = side == .left ? leftColumns : rightColumns
         let group = side == .left ? leftGroup : rightGroup
         let indices = visibleIndices(side)
-        for row in rows.arrangedSubviews { row.removeFromSuperview() }
-        // The group unfolds upward. Keep button 1 immediately next to its toggle.
-        for index in indices.reversed() {
-            rows.addArrangedSubview(lensButtonActionViews[index])
-        }
+        let columns = side.columns(count: indices.count, sortNames: lensButtonSortNames)
+        panel.configure(columns: columns, actions: lensButtonActionViews)
         let label = indices.count > 1 ? "1–\(indices.count)" : "1"
         group.toggleButton.setTitle(label, for: .normal)
         group.toggleButton.accessibilityLabel = (side == .left ? "Left" : "Right") + " lens buttons " + label
@@ -271,39 +277,16 @@ public class CameraActionsView: UIView {
         group.toggleButton.accessibilityValue = group.toggleButton.isSelected ? "Expanded" : "Collapsed"
     }
 
-    private func makeLensGroup(_ side: LensButtonSide, column: UIStackView) -> CameraConfigurableActionView {
+    private func makeLensGroup(_ side: LensButtonSide, panel: LensButtonPanel) -> CameraConfigurableActionView {
         let view = CameraConfigurableActionView()
         let button = view.toggleButton
         button.titleLabel?.font = .systemFont(ofSize: 11, weight: .bold)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.accessibilityIdentifier = side == .left ? "customLeftLensButtons" : "customLensButtons"
-        column.axis = .vertical
-        column.translatesAutoresizingMaskIntoConstraints = false
-        // Only the numbered buttons scroll. The toggle and camera controls stay reachable.
-        let scroll = LensSlotScrollView()
-        scroll.accessibilityIdentifier = side == .left ? "leftLensButtonScroll" : "rightLensButtonScroll"
-        scroll.contentInsetAdjustmentBehavior = .never
-        scroll.scrollsToTop = false
-        scroll.showsHorizontalScrollIndicator = false
-        view.enableAction = { [weak button, weak scroll] in
-            button?.accessibilityValue = "Expanded"
-            scroll?.flashScrollIndicators()
-        }
+        button.accessibilityHint = "Swipe each column up or down to cycle through its lenses."
+        view.enableAction = { [weak button] in button?.accessibilityValue = "Expanded" }
         view.disableAction = { [weak button] in button?.accessibilityValue = "Collapsed" }
-        scroll.addSubview(column)
-        let content = scroll.contentLayoutGuide
-        let viewport = scroll.frameLayoutGuide
-        let fullHeight = viewport.heightAnchor.constraint(equalTo: column.heightAnchor)
-        fullHeight.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            column.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            column.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            column.topAnchor.constraint(equalTo: content.topAnchor),
-            column.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            column.widthAnchor.constraint(equalTo: viewport.widthAnchor),
-            fullHeight,
-        ])
-        view.setExpansionAboveToggle(scroll, alignment: side == .left ? .leading : .trailing)
+        view.setExpansionAboveToggle(panel.anchor, alignment: side == .left ? .leading : .trailing)
         return view
     }
 
@@ -405,6 +388,9 @@ public class CameraActionsView: UIView {
             guard appearance != oldValue else { return }
             for housing in [buttonStackHousingView, lensButtonStackHousingView] {
                 Self.style(housing, tint: appearance.housingTint, border: appearance.housingBorder)
+            }
+            for panel in [leftColumns, rightColumns] {
+                panel.apply(appearance: appearance)
             }
             applyIconTint()
             setNeedsLayout()
@@ -608,7 +594,7 @@ public class CameraActionsView: UIView {
             retouchActionView,
             noseAdjustmentsActionView,
             leftGroup, rightGroup, lensAudioActionView, highDefinitionActionView,
-        ] + lensButtonActionViews {
+        ] {
             actionView.apply(scale: scale)
         }
     }
@@ -755,12 +741,21 @@ public class CameraActionsView: UIView {
     }
 
     private static func setNumber(_ number: Int, on button: UIButton, tint: UIColor, selection: UIColor) {
+        // SF Symbols stops at 50.circle. Draw higher numbers in the same footprint.
         let image = UIImage(
             systemName: "\(number).circle",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
-        )
-        button.setImage(image?.withTintColor(tint, renderingMode: .alwaysOriginal), for: .normal)
-        button.setImage(image?.circleHighlightedImage(radius: 20, color: .white)?
+        ) ?? UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
+            let circle = UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 24, height: 24))
+            circle.lineWidth = 2
+            circle.stroke()
+            let text = String(number) as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13, weight: .bold)]
+            let size = text.size(withAttributes: attributes)
+            text.draw(at: CGPoint(x: 13 - size.width / 2, y: 13 - size.height / 2), withAttributes: attributes)
+        }
+        button.setImage(image.withTintColor(tint, renderingMode: .alwaysOriginal), for: .normal)
+        button.setImage(image.circleHighlightedImage(radius: 20, color: .white)?
             .withTintColor(selection, renderingMode: .alwaysOriginal), for: .selected)
     }
 
@@ -810,6 +805,8 @@ extension CameraActionsView {
         }
         addSubview(buttonStackView)
         addSubview(lensButtonStackView)
+        leftColumns.install(in: self)
+        rightColumns.install(in: self)
         // Each housing runs off its screen edge and ends at this view's bottom, where the host's
         // bottom chrome begins, so it reads as that chrome rising behind the buttons.
         housingOverhangConstraints = [
@@ -873,21 +870,5 @@ extension CameraActionsView {
         ])
         updateLensRows(.right)
         updateLensRows(.left)
-    }
-}
-
-/// Keep the first slot next to its toggle when an expanded column needs to scroll.
-private final class LensSlotScrollView: UIScrollView {
-    private var lastViewport = CGSize.zero
-    private var lastContent = CGSize.zero
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard bounds.size != lastViewport || contentSize != lastContent else { return }
-        lastViewport = bounds.size
-        lastContent = contentSize
-        if bounds.height > 0 {
-            contentOffset.y = max(0, contentSize.height - bounds.height)
-        }
     }
 }

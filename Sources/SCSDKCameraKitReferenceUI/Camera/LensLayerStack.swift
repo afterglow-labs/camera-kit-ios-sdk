@@ -1,16 +1,35 @@
-/// Slot IDs are also persisted by the host. R21–R50 follow the original R1–R20 and L1–L10
-/// in storage, even though they follow R20 on screen.
+import Foundation
+
+/// Preserve the stored positions of R1–20, L1–10 and R21–50. Append R51–60, then L11–40.
 public enum LensButtonSide: CaseIterable {
     case right, left
 
-    private static let rightIDs = Array(0..<20) + Array(30..<60)
-    private static let leftIDs = Array(20..<30)
+    private static let rightIDs = Array(0..<20) + Array(30..<70)
+    private static let leftIDs = Array(20..<30) + Array(70..<100)
     static let allIndices = 0..<(rightIDs.count + leftIDs.count)
 
     public var indices: [Int] { self == .right ? Self.rightIDs : Self.leftIDs }
 
     public func visibleIndices(count: Int) -> ArraySlice<Int> {
         indices.prefix(max(0, count))
+    }
+
+    /// Sort only the visible slots on this side. Equal names and empty slots retain number order.
+    func columns(count: Int, sortNames: [String?]) -> [[Int]] {
+        var slots = Array(visibleIndices(count: count))
+        if !sortNames.isEmpty {
+            func name(_ index: Int) -> String? {
+                guard sortNames.indices.contains(index), let value = sortNames[index], !value.isEmpty else { return nil }
+                return value
+            }
+            slots.sort { a, b in
+                guard let first = name(a) else { return false }
+                guard let second = name(b) else { return true }
+                return first.localizedStandardCompare(second) == .orderedAscending
+            }
+        }
+        let capacity = 20
+        return stride(from: 0, to: slots.count, by: capacity).map { Array(slots[$0...].prefix(capacity)) }
     }
 
     static func number(for index: Int) -> Int {
@@ -30,6 +49,10 @@ struct LensButtonOrder: Equatable {
         for index in saved where LensButtonSide.allIndices.contains(index) {
             setEnabled(true, at: index)
         }
+    }
+
+    mutating func swapSlots(_ source: Int, _ destination: Int) {
+        indices = indices.map { $0 == source ? destination : ($0 == destination ? source : $0) }
     }
 
     mutating func setEnabled(_ enabled: Bool, at index: Int) {
@@ -67,6 +90,10 @@ struct LensLayerStack<Element> {
     mutating func setPersistentBases(_ elements: [Element], buttonOrder: LensButtonOrder = .init()) {
         persistentBases = elements
         self.buttonOrder = buttonOrder
+    }
+
+    mutating func swapSlots(_ source: Int, _ destination: Int) {
+        buttonOrder.swapSlots(source, destination)
     }
 
     mutating func select(_ element: Element, matches: (Element, Element) -> Bool) {
