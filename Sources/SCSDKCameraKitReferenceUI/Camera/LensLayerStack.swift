@@ -1,15 +1,20 @@
-/// Keep the original right-hand identifiers stable when the left rail is enabled or resized.
+/// Slot IDs are also persisted by the host. R21–R50 follow the original R1–R20 and L1–L10
+/// in storage, even though they follow R20 on screen.
 public enum LensButtonSide: CaseIterable {
     case right, left
 
-    public var indices: Range<Int> { self == .right ? 0..<20 : 20..<30 }
+    private static let rightIDs = Array(0..<20) + Array(30..<60)
+    private static let leftIDs = Array(20..<30)
+    static let allIndices = 0..<(rightIDs.count + leftIDs.count)
 
-    public func visibleIndices(count: Int) -> Range<Int> {
+    public var indices: [Int] { self == .right ? Self.rightIDs : Self.leftIDs }
+
+    public func visibleIndices(count: Int) -> ArraySlice<Int> {
         indices.prefix(max(0, count))
     }
 
     static func number(for index: Int) -> Int {
-        index - (left.indices.contains(index) ? left.indices.lowerBound : right.indices.lowerBound) + 1
+        (leftIDs.firstIndex(of: index) ?? rightIDs.firstIndex(of: index) ?? index) + 1
     }
 
     public static func label(for index: Int) -> String {
@@ -22,7 +27,7 @@ struct LensButtonOrder: Equatable {
     private(set) var indices: [Int] = []
 
     init(_ saved: [Int] = []) {
-        for index in saved where LensButtonSide.allCases.contains(where: { $0.indices.contains(index) }) {
+        for index in saved where LensButtonSide.allIndices.contains(index) {
             setEnabled(true, at: index)
         }
     }

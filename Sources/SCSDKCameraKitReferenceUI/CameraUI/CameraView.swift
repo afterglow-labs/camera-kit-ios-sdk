@@ -394,7 +394,7 @@ open class CameraView: UIView {
         let metrics = CameraCaptureChromeLayout.metrics(for: bounds.size)
 
         cameraActionsBottomConstraint?.constant = -max(hostBottomInset, safeAreaInsets.bottom)
-        cameraActionsTopConstraint?.constant = toolbarAtTop ? max(hostTopInset, safeAreaInsets.top) : safeAreaInsets.top
+        cameraActionsTopConstraint?.constant = max(hostTopInset, safeAreaInsets.top)
         captureControlsView.distribution = .fill
         captureControlsTopConstraint?.constant = max(hostTopInset, safeAreaInsets.top)
             + metrics.bottomCarouselBottomGap + metrics.bottomCarouselHeight + metrics.captureControlsCarouselGap

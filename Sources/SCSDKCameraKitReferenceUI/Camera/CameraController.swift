@@ -240,7 +240,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     }
 
     /// The customizable Lens buttons, numbered from 0.
-    public static let lensButtonIndices = 0..<LensButtonSide.left.indices.upperBound
+    public static let lensButtonIndices = LensButtonSide.allIndices
 
     /// Requested buttons from first applied to last, including those still resolving.
     public var enabledLensButtonIndices: [Int] {

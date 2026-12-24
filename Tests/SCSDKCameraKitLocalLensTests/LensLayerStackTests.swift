@@ -24,10 +24,15 @@ final class LensLayerStackTests: XCTestCase {
     }
 
     func testStableSlotIDsWhenRestoringOrResizingTheRails() {
-        XCTAssertEqual(LensButtonOrder([29, 19, -1, 20, 30, 19]).indices, [29, 19, 20])
-        XCTAssertEqual(LensButtonSide.left.visibleIndices(count: 100), 20..<30)
-        XCTAssertEqual(LensButtonSide.right.visibleIndices(count: -1), 0..<0)
+        XCTAssertEqual(LensButtonOrder([29, 19, -1, 20, 30, 19, 59, 60]).indices, [29, 19, 20, 30, 59])
+        XCTAssertEqual(Array(LensButtonSide.left.visibleIndices(count: 100)), Array(20..<30))
+        XCTAssertTrue(LensButtonSide.right.visibleIndices(count: -1).isEmpty)
         XCTAssertEqual(LensButtonSide.left.visibleIndices(count: 2).map(LensButtonSide.label), ["L1", "L2"])
+        XCTAssertEqual(LensButtonSide.right.visibleIndices(count: 100).map(LensButtonSide.label),
+                       (1...50).map { "R\($0)" })
+        XCTAssertEqual(LensButtonSide.right.visibleIndices(count: 21).last, 30)
+        XCTAssertEqual([0, 19, 20, 29, 30, 59].map(LensButtonSide.label), ["R1", "R20", "L1", "L10", "R21", "R50"])
+        XCTAssertEqual(LensButtonSide.allCases.flatMap(\.indices).sorted(), Array(CameraController.lensButtonIndices))
     }
 
 

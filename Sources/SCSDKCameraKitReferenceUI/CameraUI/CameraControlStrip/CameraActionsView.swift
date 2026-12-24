@@ -230,30 +230,24 @@ public class CameraActionsView: UIView {
         identifier: CameraElements.lensSlotEightToggleButton.id
     )
 
-    private lazy var extraSlots = (9...20).map {
-        Self.lensSlotActionView(number: $0, identifier: "LensSlot\($0)ToggleButton")
-    }
-    private lazy var leftSlots = (1...10).map {
-        Self.lensSlotActionView(number: $0, identifier: "LeftLensSlot\($0)ToggleButton")
-    }
     private let rightRows = UIStackView()
     private let leftRows = UIStackView()
     private lazy var rightGroup = makeLensGroup(.right, column: rightRows)
     private lazy var leftGroup = makeLensGroup(.left, column: leftRows)
 
-    public var visibleLensButtonCount = 20 {
+    public var visibleLensButtonCount = LensButtonSide.right.indices.count {
         didSet {
             if oldValue != visibleLensButtonCount { updateLensRows(.right) }
         }
     }
 
-    public var visibleLeftLensButtonCount = 10 {
+    public var visibleLeftLensButtonCount = LensButtonSide.left.indices.count {
         didSet {
             if oldValue != visibleLeftLensButtonCount { updateLensRows(.left) }
         }
     }
 
-    private func visibleIndices(_ side: LensButtonSide) -> Range<Int> {
+    private func visibleIndices(_ side: LensButtonSide) -> ArraySlice<Int> {
         side.visibleIndices(count: side == .left ? visibleLeftLensButtonCount : visibleLensButtonCount)
     }
 
@@ -262,10 +256,9 @@ public class CameraActionsView: UIView {
         let group = side == .left ? leftGroup : rightGroup
         let indices = visibleIndices(side)
         for row in rows.arrangedSubviews { row.removeFromSuperview() }
-        let slots = lensButtonActionViews
-        for first in stride(from: indices.lowerBound, to: indices.upperBound, by: 2).reversed() {
-            let row = UIStackView(arrangedSubviews: Array(slots[first..<min(first + 2, indices.upperBound)]))
-            rows.addArrangedSubview(row)
+        // The group unfolds upward. Keep button 1 immediately next to its toggle.
+        for index in indices.reversed() {
+            rows.addArrangedSubview(lensButtonActionViews[index])
         }
         let label = indices.count > 1 ? "1–\(indices.count)" : "1"
         group.toggleButton.setTitle(label, for: .normal)
@@ -275,16 +268,7 @@ public class CameraActionsView: UIView {
             group.toggleButton.isSelected = false
             group.collapse()
         }
-        updateGroupWidths()
-    }
-
-    private func updateGroupWidths() {
-        for (side, constraint) in [(LensButtonSide.left, stackWidthConstraints.first), (.right, stackWidthConstraints.last)] {
-            let group = side == .left ? leftGroup : rightGroup
-            let expanded = group.toggleButton.isSelected
-            group.toggleButton.accessibilityValue = expanded ? "Expanded" : "Collapsed"
-            constraint?.constant = 40 * layoutScale * (expanded && visibleIndices(side).count > 1 ? 2 : 1)
-        }
+        group.toggleButton.accessibilityValue = group.toggleButton.isSelected ? "Expanded" : "Collapsed"
     }
 
     private func makeLensGroup(_ side: LensButtonSide, column: UIStackView) -> CameraConfigurableActionView {
@@ -293,17 +277,19 @@ public class CameraActionsView: UIView {
         button.titleLabel?.font = .systemFont(ofSize: 11, weight: .bold)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.accessibilityIdentifier = side == .left ? "customLeftLensButtons" : "customLensButtons"
-        view.enableAction = { [weak self] in self?.updateGroupWidths() }
-        view.disableAction = { [weak self] in self?.updateGroupWidths() }
-
         column.axis = .vertical
-        column.alignment = .leading
         column.translatesAutoresizingMaskIntoConstraints = false
-        // Show the entire grid when it fits. If other controls need the space,
-        // only the numbered buttons scroll, so the group toggle stays reachable.
+        // Only the numbered buttons scroll. The toggle and camera controls stay reachable.
         let scroll = LensSlotScrollView()
+        scroll.accessibilityIdentifier = side == .left ? "leftLensButtonScroll" : "rightLensButtonScroll"
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.scrollsToTop = false
+        scroll.showsHorizontalScrollIndicator = false
+        view.enableAction = { [weak button, weak scroll] in
+            button?.accessibilityValue = "Expanded"
+            scroll?.flashScrollIndicators()
+        }
+        view.disableAction = { [weak button] in button?.accessibilityValue = "Collapsed" }
         scroll.addSubview(column)
         let content = scroll.contentLayoutGuide
         let viewport = scroll.frameLayoutGuide
@@ -314,6 +300,7 @@ public class CameraActionsView: UIView {
             column.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             column.topAnchor.constraint(equalTo: content.topAnchor),
             column.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            column.widthAnchor.constraint(equalTo: viewport.widthAnchor),
             fullHeight,
         ])
         view.setExpansionAboveToggle(scroll, alignment: side == .left ? .leading : .trailing)
@@ -511,9 +498,9 @@ public class CameraActionsView: UIView {
         guard viewsToRestore == nil else { return }
         for group in [leftGroup, rightGroup] {
             group.toggleButton.isSelected = false
+            group.toggleButton.accessibilityValue = "Collapsed"
             group.collapse()
         }
-        updateGroupWidths()
         viewsToRestore = []
         let collapsible = buttonStackView.arrangedSubviews + lensButtonStackView.arrangedSubviews
         for subview in collapsible where subview !== flipCameraButton && !subview.isHidden {
@@ -607,7 +594,7 @@ public class CameraActionsView: UIView {
             ? metrics.sideControlsEdgeInset : -metrics.sideControlsEdgeInset }
         stackBottomConstraints.forEach { $0.constant = -metrics.sideControlsBottomGap }
         stackTopConstraints.forEach { $0.constant = metrics.sideControlsBottomGap }
-        updateGroupWidths()
+        stackWidthConstraints.forEach { $0.constant = 40 * scale }
         housingOverhangConstraints.forEach { $0.constant = ($0.constant < 0 ? -32 : 32) * scale }
         buttonStackHousingView.layer.cornerRadius = 8 * scale
         lensButtonStackHousingView.layer.cornerRadius = 8 * scale
@@ -631,9 +618,17 @@ public class CameraActionsView: UIView {
     /// Shown when an empty customizable Lens button is tapped.
     public static let emptyLensButtonHint = "Assign a Lens in Settings ▸ Lenses, or hold the search button."
 
-    private var lensButtonActionViews: [CameraConfigurableActionView] {
-        [lensSlotOneActionView, lensSlotTwoActionView, lensSlotThreeActionView, lensSlotFourActionView, lensSlotFiveActionView, lensSlotSixActionView, lensSlotSevenActionView, lensSlotEightActionView] + extraSlots + leftSlots
-    }
+    private lazy var lensButtonActionViews: [CameraConfigurableActionView] = {
+        let original = [
+            lensSlotOneActionView, lensSlotTwoActionView, lensSlotThreeActionView, lensSlotFourActionView,
+            lensSlotFiveActionView, lensSlotSixActionView, lensSlotSevenActionView, lensSlotEightActionView,
+        ]
+        return original + CameraController.lensButtonIndices.dropFirst(original.count).map { index in
+            let number = LensButtonSide.number(for: index)
+            let prefix = LensButtonSide.left.indices.contains(index) ? "LeftLensSlot" : "LensSlot"
+            return Self.lensSlotActionView(number: number, identifier: "\(prefix)\(number)ToggleButton")
+        }
+    }()
 
     /// Connects both sets of buttons and the Lens audio button to `controller`. Lens buttons switch their
     /// assigned Lens layer on or off, and an empty one shows `emptyLensButtonHint` through `showHint`.

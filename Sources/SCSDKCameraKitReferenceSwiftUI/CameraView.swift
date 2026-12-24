@@ -79,8 +79,8 @@ public struct CameraView: View {
         hostBottomInset: CGFloat = 0,
         hostTopInset: CGFloat = 0,
         toolbarAtTop: Bool = false,
-        visibleLensButtonCount: Int = 20,
-        visibleLeftLensButtonCount: Int = 10,
+        visibleLensButtonCount: Int = LensButtonSide.right.indices.count,
+        visibleLeftLensButtonCount: Int = LensButtonSide.left.indices.count,
         captureButtonsInToolbar: Bool = false,
         contentTopInset: CGFloat = 0,
         showsSnapAttribution: Bool = true,
@@ -736,7 +736,7 @@ private final class InclusiveCameraControlsView: UIView {
         self.hostTopInset = hostTopInset
         self.toolbarAtTop = toolbarAtTop
         cameraActionsView.toolbarAtTop = toolbarAtTop
-        cameraActionsTopConstraint?.constant = toolbarAtTop ? max(hostTopInset, safeAreaInsets.top) : safeAreaInsets.top
+        cameraActionsTopConstraint?.constant = max(hostTopInset, safeAreaInsets.top)
         cameraActionsBottomConstraint?.constant = -max(hostBottomInset, safeAreaInsets.bottom)
         controlSpacingConstraints.forEach { $0.constant = 8 * metrics.scale }
         cameraActionsView.apply(scale: metrics.scale)
@@ -745,6 +745,7 @@ private final class InclusiveCameraControlsView: UIView {
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
+        cameraActionsTopConstraint?.constant = max(hostTopInset, safeAreaInsets.top)
         cameraActionsBottomConstraint?.constant = -max(hostBottomInset, safeAreaInsets.bottom)
     }
 
