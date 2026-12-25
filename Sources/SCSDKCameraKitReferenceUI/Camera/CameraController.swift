@@ -1225,6 +1225,28 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         configurePermanentLens(lens, control: .lensButton(index), completion: completion)
     }
 
+    /// Resolve a repository update in one pass. Button assignments do not affect carousel
+    /// membership, and only changes to enabled slots need another processor operation.
+    public func configureLensButtonLenses(_ changes: [(index: Int, lens: Lens?)]) {
+        guard !changes.isEmpty else { return }
+        lensQueue.async { [weak self] in
+            guard let self, !self.lensOperationsStopped else { return }
+            var needsApply = false
+            for (index, lens) in changes where Self.lensButtonIndices.contains(index) {
+                self.configuredLensButtonLenses[index] = lens
+                if self.lensButtonOrder.indices.contains(index) { needsApply = true }
+            }
+            self.notifyControlsDidChange()
+            guard needsApply else { return }
+            self.updateDesiredPersistentBases()
+            self.applyDesiredLensStackIfProcessorAvailable { [weak self] success in
+                guard let self, !success, self.pendingLensOperation == nil, !self.lensOperationsStopped else { return }
+                self.reconcileLensButtons()
+                self.notifyControlsDidChange()
+            }
+        }
+    }
+
     /// Move or swap two assignments without toggling either lens or changing layer order.
     public func swapLensButtons(_ source: Int, _ destination: Int) {
         guard source != destination, Self.lensButtonIndices.contains(source),

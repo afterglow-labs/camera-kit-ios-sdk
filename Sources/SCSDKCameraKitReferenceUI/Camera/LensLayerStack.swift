@@ -1,12 +1,17 @@
 import Foundation
 
-/// Preserve the stored positions of R1–20, L1–10 and R21–50. Append R51–60, then L11–40.
+/// Keep every existing storage ID. Append R61–300, then L41–200.
 public enum LensButtonSide: CaseIterable {
     case right, left
 
-    private static let rightIDs = Array(0..<20) + Array(30..<70)
-    private static let leftIDs = Array(20..<30) + Array(70..<100)
+    public static let columnCapacity = 100
+    private static let rightIDs = Array(0..<20) + Array(30..<70) + Array(100..<340)
+    private static let leftIDs = Array(20..<30) + Array(70..<100) + Array(340..<500)
     static let allIndices = 0..<(rightIDs.count + leftIDs.count)
+    private static let numbers = Dictionary(uniqueKeysWithValues: allCases.flatMap { side in
+        side.indices.enumerated().map { ($0.element, $0.offset + 1) }
+    })
+    private static let leftSet = Set(leftIDs)
 
     public var indices: [Int] { self == .right ? Self.rightIDs : Self.leftIDs }
 
@@ -15,7 +20,7 @@ public enum LensButtonSide: CaseIterable {
     }
 
     /// Sort only the visible slots on this side. Equal names and empty slots retain number order.
-    func columns(count: Int, sortNames: [String?]) -> [[Int]] {
+    public func columns(count: Int, sortNames: [String?] = []) -> [[Int]] {
         var slots = Array(visibleIndices(count: count))
         if !sortNames.isEmpty {
             func name(_ index: Int) -> String? {
@@ -28,16 +33,16 @@ public enum LensButtonSide: CaseIterable {
                 return first.localizedStandardCompare(second) == .orderedAscending
             }
         }
-        let capacity = 20
+        let capacity = Self.columnCapacity
         return stride(from: 0, to: slots.count, by: capacity).map { Array(slots[$0...].prefix(capacity)) }
     }
 
     static func number(for index: Int) -> Int {
-        (leftIDs.firstIndex(of: index) ?? rightIDs.firstIndex(of: index) ?? index) + 1
+        numbers[index] ?? (index + 1)
     }
 
     public static func label(for index: Int) -> String {
-        (left.indices.contains(index) ? "L" : "R") + String(number(for: index))
+        (leftSet.contains(index) ? "L" : "R") + String(number(for: index))
     }
 }
 

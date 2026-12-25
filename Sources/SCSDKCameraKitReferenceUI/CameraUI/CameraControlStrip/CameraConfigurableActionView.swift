@@ -77,6 +77,8 @@ public class CameraConfigurableActionView: UIView {
     // An action normally reveals its configuration button. A lens group reveals its
     // numbered buttons above the toggle, inside that same button stack.
     private var customExpansion: UIView?
+    /// A multi-column group can have a compact state in addition to open and closed.
+    var customToggleAction: (() -> Void)?
     private var expansionView: UIView { customExpansion ?? configurationButton }
 
     func setExpansionAboveToggle(_ content: UIView, alignment: UIStackView.Alignment) {
@@ -160,6 +162,10 @@ public class CameraConfigurableActionView: UIView {
     /// - Parameter sender: The toggle button.
     @objc
     private func toggleButtonTapped(sender: UIButton) {
+        if let customToggleAction {
+            customToggleAction()
+            return
+        }
         sender.isSelected.toggle()
         let updateExpansion = {
             if sender.isSelected && self.configurable {

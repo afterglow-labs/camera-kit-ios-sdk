@@ -24,13 +24,13 @@ final class LensLayerStackTests: XCTestCase {
     }
 
     func testStableSlotIDsWhenRestoringOrResizingTheRails() {
-        XCTAssertEqual(LensButtonOrder([29, 19, -1, 20, 30, 19, 59, 60, 99, 100]).indices,
-                       [29, 19, 20, 30, 59, 60, 99])
-        XCTAssertEqual(Array(LensButtonSide.left.visibleIndices(count: 100)), Array(20..<30) + Array(70..<100))
+        XCTAssertEqual(LensButtonOrder([29, 19, -1, 20, 30, 19, 59, 60, 99, 100, 499, 500]).indices,
+                       [29, 19, 20, 30, 59, 60, 99, 100, 499])
+        XCTAssertEqual(Array(LensButtonSide.left.visibleIndices(count: 40)), Array(20..<30) + Array(70..<100))
         XCTAssertTrue(LensButtonSide.right.visibleIndices(count: -1).isEmpty)
         XCTAssertEqual(LensButtonSide.left.visibleIndices(count: 2).map(LensButtonSide.label), ["L1", "L2"])
-        XCTAssertEqual(LensButtonSide.right.visibleIndices(count: 100).map(LensButtonSide.label),
-                       (1...60).map { "R\($0)" })
+        XCTAssertEqual(LensButtonSide.right.indices.map(LensButtonSide.label), (1...300).map { "R\($0)" })
+        XCTAssertEqual(LensButtonSide.left.indices.map(LensButtonSide.label), (1...200).map { "L\($0)" })
         XCTAssertEqual(LensButtonSide.right.visibleIndices(count: 21).last, 30)
         XCTAssertEqual([0, 19, 20, 29, 30, 59].map(LensButtonSide.label), ["R1", "R20", "L1", "L10", "R21", "R50"])
         XCTAssertEqual([60, 69, 70, 99].map(LensButtonSide.label), ["R51", "R60", "L11", "L40"])
@@ -40,16 +40,16 @@ final class LensLayerStackTests: XCTestCase {
 
     func testColumnsUseVisibleAssignmentsAndSortEachSideWithoutRenumbering() {
         let right = LensButtonSide.right
-        XCTAssertEqual(right.columns(count: 60, sortNames: []).map(\.count), [20, 20, 20])
-        XCTAssertEqual(LensButtonSide.left.columns(count: 40, sortNames: []).map(\.count), [20, 20])
-        XCTAssertEqual(right.columns(count: 21, sortNames: []).map(\.count), [20, 1])
-        var names = [String?](repeating: nil, count: 100)
+        XCTAssertEqual(right.columns(count: 300).map(\.count), [100, 100, 100])
+        XCTAssertEqual(LensButtonSide.left.columns(count: 200).map(\.count), [100, 100])
+        XCTAssertEqual(right.columns(count: 101).map(\.count), [100, 1])
+        var names = [String?](repeating: nil, count: 500)
         names[1] = "Glow 12"
         names[3] = "Glow 2"
         names[20] = "A"
         names[30] = "Glow 2"
         names[69] = "Bronze"
-        let sorted = right.columns(count: 60, sortNames: names).flatMap { $0 }
+        let sorted = right.columns(count: 300, sortNames: names).flatMap { $0 }
         XCTAssertEqual(Array(sorted.prefix(5)), [69, 3, 30, 1, 0])
         XCTAssertEqual(sorted.sorted(), right.indices)
         XCTAssertEqual(right.columns(count: 4, sortNames: names), [[3, 1, 0, 2]])

@@ -10,6 +10,7 @@ final class LensButtonPanel: UIView {
     private var panelWidth: NSLayoutConstraint?
     private var columns = [LensSlotScrollView]()
     private var layout = [[Int]]()
+    private var compact = false
     static let visibleCount = 10
 
     init(side: LensButtonSide) {
@@ -44,14 +45,11 @@ final class LensButtonPanel: UIView {
         guard layout != indices else { return }
         layout = indices
         preferredHeight?.isActive = false
-        panelWidth?.isActive = false
         let rows = min(indices.first?.count ?? 0, Self.visibleCount)
         let height = anchor.heightAnchor.constraint(equalTo: anchor.widthAnchor, multiplier: CGFloat(rows))
         height.priority = .defaultHigh
         height.isActive = true
         preferredHeight = height
-        panelWidth = widthAnchor.constraint(equalTo: anchor.widthAnchor, multiplier: CGFloat(indices.count))
-        panelWidth?.isActive = true
 
         while columns.count > indices.count { columns.removeLast().removeFromSuperview() }
         for (index, ids) in indices.enumerated() {
@@ -65,13 +63,30 @@ final class LensButtonPanel: UIView {
             }
             columns[index].configure(buttons: ids.map { actions[$0] })
         }
+        updateWidth()
+    }
+
+    /// The trailing edge stays pinned. Keeping the scroll views in place while this
+    /// panel widens slides the first column inward without losing its scroll position.
+    func setCompact(_ value: Bool) {
+        guard compact != value else { return }
+        compact = value
+        updateWidth()
+    }
+
+    private func updateWidth() {
+        panelWidth?.isActive = false
+        let count = compact ? min(1, columns.count) : columns.count
+        panelWidth = widthAnchor.constraint(equalTo: anchor.widthAnchor, multiplier: CGFloat(count))
+        panelWidth?.isActive = true
+        for (index, column) in columns.enumerated() { column.accessibilityElementsHidden = index >= count }
         setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard !columns.isEmpty, bounds.height > 0 else { return }
-        let width = bounds.width / CGFloat(columns.count)
+        let width = bounds.width / CGFloat(compact ? 1 : columns.count)
         let rows = min(layout[0].count, Self.visibleCount)
         let height = bounds.height / CGFloat(rows)
         // The fixed housing already extends six points past its first column.
@@ -79,9 +94,8 @@ final class LensButtonPanel: UIView {
         extensionBackground.frame = CGRect(x: side == .left ? covered : 0, y: 0,
                                            width: max(0, bounds.width - covered), height: bounds.height)
         for (index, column) in columns.enumerated() {
-            let x = side == .left ? index : columns.count - 1 - index
             let columnHeight = CGFloat(min(rows, layout[index].count)) * height
-            column.frame = CGRect(x: CGFloat(x) * width, y: bounds.height - columnHeight, width: width, height: columnHeight)
+            column.frame = CGRect(x: CGFloat(index) * width, y: bounds.height - columnHeight, width: width, height: columnHeight)
         }
     }
 }

@@ -232,6 +232,8 @@ public class CameraActionsView: UIView {
 
     private let rightColumns = LensButtonPanel(side: .right)
     private let leftColumns = LensButtonPanel(side: .left)
+    private enum RightLensMode { case hidden, compact, expanded }
+    private var rightLensMode = RightLensMode.compact
     private lazy var rightGroup = makeLensGroup(.right, panel: rightColumns)
     private lazy var leftGroup = makeLensGroup(.left, panel: leftColumns)
 
@@ -270,6 +272,11 @@ public class CameraActionsView: UIView {
         group.toggleButton.setTitle(label, for: .normal)
         group.toggleButton.accessibilityLabel = (side == .left ? "Left" : "Right") + " lens buttons " + label
         group.isHidden = indices.isEmpty || viewsToRestore != nil
+        if side == .right {
+            if columns.count <= 1 && rightLensMode == .expanded { rightLensMode = .compact }
+            applyRightLensMode()
+            return
+        }
         if indices.isEmpty {
             group.toggleButton.isSelected = false
             group.collapse()
@@ -287,7 +294,44 @@ public class CameraActionsView: UIView {
         view.enableAction = { [weak button] in button?.accessibilityValue = "Expanded" }
         view.disableAction = { [weak button] in button?.accessibilityValue = "Collapsed" }
         view.setExpansionAboveToggle(panel.anchor, alignment: side == .left ? .leading : .trailing)
+        if side == .right {
+            view.customToggleAction = { [weak self] in
+                guard let self else { return }
+                switch self.rightLensMode {
+                case .hidden, .expanded: self.changeRightLensMode(.compact)
+                case .compact:
+                    self.changeRightLensMode(self.visibleLensButtonCount > LensButtonSide.columnCapacity ? .expanded : .hidden)
+                }
+            }
+        }
         return view
+    }
+
+    private func changeRightLensMode(_ mode: RightLensMode) {
+        layoutIfNeeded()
+        rightLensMode = mode
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.22, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut]) {
+            self.applyRightLensMode()
+            self.layoutIfNeeded()
+        }
+    }
+
+    private func applyRightLensMode() {
+        let button = rightGroup.toggleButton
+        let shown = rightLensMode != .hidden && !rightGroup.isHidden
+        rightColumns.setCompact(rightLensMode != .expanded)
+        button.isSelected = shown && rightLensMode == .expanded
+        if shown { rightGroup.expand() } else { rightGroup.collapse() }
+        button.accessibilityValue = !shown ? "Hidden" : button.isSelected ? "Expanded" : "Compact"
+        button.accessibilityHint = shown
+            ? "Tap to change the number of columns. Hold to hide all right lens buttons."
+            : "Tap to show the first column."
+        button.menu = shown ? UIMenu(children: [
+            UIAction(title: "Hide Right Lens Buttons", image: UIImage(systemName: "eye.slash")) { [weak self] _ in
+                self?.changeRightLensMode(.hidden)
+            }
+        ]) : nil
     }
 
     /// Mutes or unmutes sound from Lenses. The microphone is unaffected.
@@ -507,6 +551,7 @@ public class CameraActionsView: UIView {
         viewsToRestore = nil
         rightGroup.isHidden = visibleIndices(.right).isEmpty
         leftGroup.isHidden = visibleIndices(.left).isEmpty
+        applyRightLensMode()
     }
 
     // MARK: Init
@@ -742,15 +787,16 @@ public class CameraActionsView: UIView {
 
     private static func setNumber(_ number: Int, on button: UIButton, tint: UIColor, selection: UIColor) {
         // SF Symbols stops at 50.circle. Draw higher numbers in the same footprint.
-        let image = UIImage(
+        let symbol = number <= 50 ? UIImage(
             systemName: "\(number).circle",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
-        ) ?? UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
+        ) : nil
+        let image = symbol ?? UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
             let circle = UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 24, height: 24))
             circle.lineWidth = 2
             circle.stroke()
             let text = String(number) as NSString
-            let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13, weight: .bold)]
+            let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: number >= 100 ? 10 : 13, weight: .bold)]
             let size = text.size(withAttributes: attributes)
             text.draw(at: CGPoint(x: 13 - size.width / 2, y: 13 - size.height / 2), withAttributes: attributes)
         }
