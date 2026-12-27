@@ -2032,7 +2032,20 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
             processor.clear(completion: completion)
         case 1:
             let lens = lenses[0]
-            processor.apply(lens: lens, launchData: launchData(for: lens), completion: completion)
+            let data = launchData(for: lens)
+            // Promoting an existing base with apply(lens:) can report success while
+            // the previous composite still renders. Clear it in this same operation.
+            guard activeLensStack.uniqueLayers(matches: lensesMatch).count > 1 else {
+                processor.apply(lens: lens, launchData: data, completion: completion)
+                return
+            }
+            processor.clear { [weak self] cleared in
+                guard let self, cleared else { completion(false); return }
+                self.lensQueue.async {
+                    guard !self.lensOperationsStopped else { completion(false); return }
+                    processor.apply(lens: lens, launchData: data, completion: completion)
+                }
+            }
         default:
             let lensObjects: [Any] = lenses.map { $0 }
             let launchData = lenses.map(compositeLaunchData)
