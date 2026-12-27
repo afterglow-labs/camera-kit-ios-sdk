@@ -3,6 +3,49 @@ import XCTest
 @testable import SCSDKCameraKitReferenceUI
 
 final class CameraCaptureChromeLayoutTests: XCTestCase {
+    func testLoopingCarouselWrapsInBothDirectionsAndKeepsLogicalIndices() throws {
+        final class Source: CarouselViewDataSource, CarouselViewDelegate {
+            var items = ["one", "two", "three"].map { CarouselItem(lensId: $0, groupId: "group") }
+            var selections = [Int]()
+            func itemsForCarouselView(_ view: CarouselView) -> [CarouselItem] { items }
+            func carouselView(_ view: CarouselView, didSelect item: CarouselItem, at index: Int) {
+                selections.append(index)
+                XCTAssertEqual(item, items[index])
+            }
+        }
+        let source = Source()
+        let carousel = CarouselView(frame: CGRect(x: 0, y: 0, width: 294, height: 52))
+        carousel.loops = true
+        carousel.dataSource = source
+        carousel.delegate = source
+        carousel.layoutIfNeeded()
+        let strip = try XCTUnwrap(carousel.subviews.compactMap { $0 as? UICollectionView }.first)
+        let layout = try XCTUnwrap(strip.collectionViewLayout as? CarouselCollectionViewLayout)
+        let middle = (strip.numberOfItems(inSection: 0) - source.items.count) / 2
+        XCTAssertGreaterThan(middle, 3)
+        func centeredIndex() -> Int {
+            Int(((strip.contentOffset.x + strip.contentInset.left) / (layout.itemSize.width + layout.minimumLineSpacing)).rounded())
+        }
+        XCTAssertEqual(centeredIndex(), middle)
+        for raw in [middle - 1, middle + 3] {
+            let path = IndexPath(item: raw, section: 0)
+            strip.scrollToItem(at: path, at: .centeredHorizontally, animated: false)
+            carousel.carouselLayout(layout, willTargetIndex: raw)
+            carousel.scrollViewDidEndDecelerating(strip)
+            XCTAssertEqual(centeredIndex(), middle + raw % 3)
+        }
+        XCTAssertEqual(source.selections, [2, 0])
+        source.items.removeLast(2)
+        carousel.reloadData()
+        carousel.layoutIfNeeded()
+        XCTAssertEqual(strip.numberOfItems(inSection: 0), 1)
+        XCTAssertFalse(strip.isScrollEnabled)
+        source.items.removeAll()
+        carousel.reloadData()
+        carousel.layoutIfNeeded()
+        XCTAssertEqual(strip.numberOfItems(inSection: 0), 0)
+    }
+
     func testIPhone16ProUsesTheUnmodifiedBaselineGeometry() {
         let metrics = CameraCaptureChromeLayout.metrics(
             for: CameraCaptureChromeLayout.iPhone16ProViewport
@@ -235,6 +278,40 @@ final class CameraCaptureChromeLayoutTests: XCTestCase {
         right.collapse()
         actions.layoutIfNeeded()
         XCTAssertEqual(partial.superview?.bounds.height, 0)
+    }
+
+    @MainActor
+    func testPinsAndActiveButtonsLeaveTheOtherRowsScrollable() {
+        var rows = LensColumnRows(count: 100)
+        let start = -23
+        let before = (0..<100).map { rows.visibleRow($0, step: start) }
+        rows.update(pins: [30: 2], active: [23, 26, 32], step: start)
+        XCTAssertEqual(rows.fixed, [30: 2, 23: 9, 26: 6, 32: 0])
+        XCTAssertEqual((0..<100).map { rows.visibleRow($0, step: start) }, before)
+        for direction in [-1, 1] {
+            var seen = Set<Int>()
+            for delta in 0...300 {
+                let step = start + direction * delta
+                let visible = (0..<100).compactMap { id -> Int? in
+                    guard let row = rows.visibleRow(id, step: step) else { return nil }
+                    seen.insert(id)
+                    if let expected = rows.fixed[id] { XCTAssertEqual(row, expected) }
+                    return row
+                }
+                XCTAssertEqual(visible.sorted(), Array(0..<10))
+            }
+            XCTAssertEqual(seen.count, 100)
+        }
+        rows.update(pins: [30: 2], active: [30], step: 37)
+        rows.update(pins: [:], active: [30], step: 37)
+        XCTAssertEqual(rows.fixed, [30: 2], "Unpinning does not release an active layer")
+        rows.update(pins: [:], active: [], step: 37)
+        XCTAssertTrue(rows.fixed.isEmpty)
+        XCTAssertEqual(rows.moving.count, 100)
+        rows.update(pins: [:], active: Array(0..<10), step: 0)
+        XCTAssertEqual(rows.free.count, 0)
+        rows.update(pins: [:], active: Array(0..<9), step: 0)
+        XCTAssertEqual(rows.free.count, 1)
     }
 
     func testAttributionContentRemainsInsideItsBounds() {

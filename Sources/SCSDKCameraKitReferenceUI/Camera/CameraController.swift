@@ -290,6 +290,11 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         readLensState { activeLensStack.current }
     }
 
+    /// Only the confirmed foreground selection, excluding pinned bases and button layers.
+    public var selectedCarouselLens: Lens? {
+        readLensState { activeLensStack.selectedTop }
+    }
+
     /// User-facing description of the confirmed active Lens stack.
     public var lensDisplayName: String {
         readLensState {

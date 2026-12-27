@@ -232,6 +232,49 @@ public class CameraActionsView: UIView {
 
     private let rightColumns = LensButtonPanel(side: .right)
     private let leftColumns = LensButtonPanel(side: .left)
+    private var activeLensButtons = Set<Int>()
+    private var pinBadges = [Int: UIImageView]()
+
+    /// Permanent pins belong to numbered slots. The host saves the viewport row.
+    public var pinnedLensButtonRows: [Int: Int] = [:] {
+        didSet {
+            guard oldValue != pinnedLensButtonRows else { return }
+            for index in Set(oldValue.keys).symmetricDifference(pinnedLensButtonRows.keys)
+                where lensButtonActionViews.indices.contains(index) {
+                let button = lensButtonActionViews[index].toggleButton
+                if pinnedLensButtonRows[index] != nil {
+                    let badge = UIImageView(image: UIImage(systemName: "pin.fill"))
+                    badge.isUserInteractionEnabled = false
+                    badge.isAccessibilityElement = false
+                    badge.backgroundColor = .black
+                    badge.tintColor = .white
+                    badge.layer.cornerRadius = 7
+                    badge.layer.borderWidth = 1
+                    badge.layer.borderColor = UIColor.white.cgColor
+                    badge.contentMode = .center
+                    badge.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 9, weight: .bold)
+                    badge.frame = CGRect(x: 0, y: 0, width: 14, height: 14)
+                    button.addSubview(badge)
+                    pinBadges[index] = badge
+                    button.accessibilityValue = "Pinned in place"
+                } else {
+                    pinBadges.removeValue(forKey: index)?.removeFromSuperview()
+                    button.accessibilityValue = nil
+                }
+            }
+            updateFixedLensButtons()
+        }
+    }
+
+    public func visibleLensButtonRow(at index: Int) -> Int? {
+        rightColumns.row(of: index) ?? leftColumns.row(of: index)
+    }
+
+    private func updateFixedLensButtons() {
+        for panel in [leftColumns, rightColumns] {
+            panel.setFixedButtons(pinned: pinnedLensButtonRows, active: activeLensButtons)
+        }
+    }
     private enum RightLensMode { case hidden, compact, expanded }
     private var rightLensMode = RightLensMode.compact
     private lazy var rightGroup = makeLensGroup(.right, panel: rightColumns)
@@ -694,9 +737,14 @@ public class CameraActionsView: UIView {
             controller.isLensAudioMuted ? "Unmute Lens Audio" : "Mute Lens Audio"
         let state = controller.lensButtonState
         let buttons = lensButtonActionViews.map(\.toggleButton)
+        let active = Set(state.enabled.filter { state.lenses[$0] != nil })
+        if active != activeLensButtons {
+            activeLensButtons = active
+            updateFixedLensButtons()
+        }
         for (index, button) in buttons.enumerated() {
             let lens = state.lenses[index]
-            button.isSelected = lens != nil && state.enabled.contains(index)
+            button.isSelected = active.contains(index)
             button.alpha = lens != nil ? 1 : 0.45
             button.accessibilityLabel = "Lens Slot " + LensButtonSide.label(for: index)
                 + (lens.map { ", " + ($0.name ?? $0.id) } ?? ", empty")

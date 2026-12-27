@@ -48,10 +48,29 @@ public class CarouselView: UIView, UICollectionViewDataSource, UICollectionViewD
         }
     }
 
+    /// Repeat the same item references around the center and recycle the scroll position
+    /// between gestures. The delegate always receives an index into the original list.
+    public var loops = false {
+        didSet { if loops != oldValue { reloadData() } }
+    }
+    private var logicalCount = 0
+    private var middleIndex = 0
+    private var needsLoopPosition = false
+
     /// Reloads all of the data in the carousel view to display the latest carousel items.
     public func reloadData() {
-        items = dataSource?.itemsForCarouselView(self) ?? []
+        let source = dataSource?.itemsForCarouselView(self) ?? []
+        logicalCount = source.count
+        let copies = loops && logicalCount > 1 ? max(3, 100 / logicalCount) : 0
+        middleIndex = copies * logicalCount
+        items = copies == 0 ? source : Array(repeating: source, count: 2 * copies + 1).flatMap { $0 }
+        if loops {
+            selectedItem = source.first(where: { $0.id == selectedItem.id }) ?? source.first ?? EmptyItem()
+        }
+        collectionView.isScrollEnabled = !loops || logicalCount > 1
+        needsLoopPosition = loops
         collectionView.reloadData()
+        setNeedsLayout()
     }
 
     /// Current selected item or nil if none are selected (ie. when carousel is empty).
@@ -248,8 +267,9 @@ public class CarouselView: UIView, UICollectionViewDataSource, UICollectionViewD
     override public func layoutSubviews() {
         super.layoutSubviews()
 
-        guard bounds.size != lastLaidOutBoundsSize else { return }
+        guard bounds.size != lastLaidOutBoundsSize || needsLoopPosition else { return }
         lastLaidOutBoundsSize = bounds.size
+        needsLoopPosition = false
 
         let itemLength = carouselItemLength
         let padding = max(0, primaryBoundsLength / 2.0 - itemLength / 2.0)
@@ -308,10 +328,11 @@ public class CarouselView: UIView, UICollectionViewDataSource, UICollectionViewD
 
     @discardableResult
     private func selectItem(_ selected: CarouselItem, animated: Bool) -> Bool {
-        if let index = items.firstIndex(where: { $0.id == selected.id }) {
-            selectedItem = selected
+        if let index = items.prefix(logicalCount).firstIndex(where: { $0.id == selected.id }) {
+            selectedItem = loops ? items[index] : selected
+            let target = items.count > middleIndex + index ? middleIndex + index : index
             collectionView.scrollToItem(
-                at: IndexPath(item: index, section: 0), at: selectedScrollPosition, animated: animated
+                at: IndexPath(item: target, section: 0), at: selectedScrollPosition, animated: animated && !loops
             )
             return true
         } else {
@@ -437,6 +458,26 @@ public class CarouselView: UIView, UICollectionViewDataSource, UICollectionViewD
 
     // MARK: Scroll View
 
+    private func recenterLoop() {
+        guard middleIndex > 0, items.count > middleIndex, logicalCount > 1 else { return }
+        let extent = carouselItemLength + collectionViewLayout.minimumLineSpacing
+        let offset = primaryContentOffset(in: collectionView) + primaryContentInset(in: collectionView)
+        let index = Int((offset / extent).rounded())
+        guard items.indices.contains(index) else { return }
+        if items[index] != selectedItem { selectItemHelper(at: index) }
+        let target = middleIndex + index % logicalCount
+        if index != target {
+            collectionView.scrollToItem(at: IndexPath(item: target, section: 0),
+                                        at: selectedScrollPosition, animated: false)
+        }
+    }
+
+    public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { recenterLoop() }
+    public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { recenterLoop() }
+    public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { recenterLoop() }
+    }
+
     public func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let offset = primaryContentOffset(in: scrollView) + primaryContentInset(in: scrollView)
         // total item size = item size + spacing
@@ -519,7 +560,7 @@ public class CarouselView: UIView, UICollectionViewDataSource, UICollectionViewD
         }
 
         selectedItem = items[index]
-        delegate?.carouselView(self, didSelect: items[index], at: index)
+        delegate?.carouselView(self, didSelect: items[index], at: index % max(1, logicalCount))
     }
 
     private var carouselItemLength: CGFloat {

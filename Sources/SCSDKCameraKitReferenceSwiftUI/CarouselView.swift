@@ -15,6 +15,7 @@ public struct CarouselView: UIViewRepresentable {
 
     let orientation: SCSDKCameraKitReferenceUI.CarouselView.Orientation
     let maximumVisibleItemCount: Int
+    let loops: Bool
     let cameraController: CameraController
     let lensContextMenuProvider: ((Lens) -> UIMenu?)?
 
@@ -23,6 +24,7 @@ public struct CarouselView: UIViewRepresentable {
         selectedLens: Binding<Lens?>,
         orientation: SCSDKCameraKitReferenceUI.CarouselView.Orientation = .horizontal,
         maximumVisibleItemCount: Int = 5,
+        loops: Bool = false,
         cameraController: CameraController,
         lensContextMenuProvider: ((Lens) -> UIMenu?)? = nil
     ) {
@@ -30,6 +32,7 @@ public struct CarouselView: UIViewRepresentable {
         self._selectedLens = selectedLens
         self.orientation = orientation
         self.maximumVisibleItemCount = maximumVisibleItemCount
+        self.loops = loops
         self.cameraController = cameraController
         self.lensContextMenuProvider = lensContextMenuProvider
     }
@@ -42,6 +45,7 @@ public struct CarouselView: UIViewRepresentable {
         let inner = SCSDKCameraKitReferenceUI.CarouselView()
         inner.orientation = orientation
         inner.maximumVisibleItemCount = maximumVisibleItemCount
+        inner.loops = loops
         inner.delegate = context.coordinator
         inner.dataSource = context.coordinator
         // Let the SwiftUI frame decide the size, as Auto Layout does in the UIKit camera; otherwise
@@ -55,6 +59,7 @@ public struct CarouselView: UIViewRepresentable {
         context.coordinator.parent = self
         uiView.orientation = orientation
         uiView.maximumVisibleItemCount = maximumVisibleItemCount
+        uiView.loops = loops
         let item = context.coordinator.item(for: selectedLens)
         // Lens IDs are only unique within a group, so compare both, in order.
         if context.coordinator.availableLenses.map(Self.identity) != availableLenses.map(Self.identity) {
@@ -98,7 +103,7 @@ public extension CarouselView {
         public func carouselView(
             _ view: SCSDKCameraKitReferenceUI.CarouselView, didSelect item: CarouselItem, at index: Int
         ) {
-            let lensIndex = index - 1
+            let lensIndex = parent.loops ? index : index - 1
             if lensIndex >= 0, lensIndex < availableLenses.count {
                 parent.selectedLens = availableLenses[lensIndex]
             } else {
@@ -109,7 +114,7 @@ public extension CarouselView {
         // MARK: CarouselViewDataSource
 
         public func itemsForCarouselView(_ view: SCSDKCameraKitReferenceUI.CarouselView) -> [CarouselItem] {
-            [EmptyItem()]
+            (parent.loops ? [] : [EmptyItem()])
                 + availableLenses.map {
                     item(for: $0)
                 }
