@@ -19,20 +19,18 @@ public enum LensButtonSide: CaseIterable {
         indices.prefix(max(0, count))
     }
 
-    /// Sort only the visible slots on this side. Equal names and empty slots retain number order.
+    /// A single side, e.g. for assigning incoming lenses in button-number order.
     public func columns(count: Int, sortNames: [String?] = []) -> [[Int]] {
-        var slots = Array(visibleIndices(count: count))
         if !sortNames.isEmpty {
-            func name(_ index: Int) -> String? {
-                guard sortNames.indices.contains(index), let value = sortNames[index], !value.isEmpty else { return nil }
-                return value
-            }
-            slots.sort { a, b in
-                guard let first = name(a) else { return false }
-                guard let second = name(b) else { return true }
-                return first.localizedStandardCompare(second) == .orderedAscending
-            }
+            let layout = LensButtonLayout(rightCount: self == .right ? count : 0,
+                                          leftCount: self == .left ? count : 0, sortNames: sortNames)
+            return self == .right ? layout.right : layout.left
         }
+        return numberedColumns(count: count)
+    }
+
+    fileprivate func numberedColumns(count: Int) -> [[Int]] {
+        let slots = visibleIndices(count: count)
         let capacity = Self.columnCapacity
         return stride(from: 0, to: slots.count, by: capacity).map { Array(slots[$0...].prefix(capacity)) }
     }
@@ -43,6 +41,86 @@ public enum LensButtonSide: CaseIterable {
 
     public static func label(for index: Int) -> String {
         (leftSet.contains(index) ? "L" : "R") + String(number(for: index))
+    }
+}
+
+/// One display order for both rails and the settings list. Buttons keep their
+/// storage IDs, so changing the order never moves an assignment or an active layer.
+public struct LensButtonLayout {
+    public let right: [[Int]]
+    public let left: [[Int]]
+    public let orderedIndices: [Int]
+
+    public init(rightCount: Int, leftCount: Int, sortNames: [String?] = []) {
+        let numberedRight = LensButtonSide.right.numberedColumns(count: rightCount)
+        let numberedLeft = LensButtonSide.left.numberedColumns(count: leftCount)
+        let columns = numberedRight + numberedLeft
+        let ids = columns.flatMap { $0 }
+        guard !sortNames.isEmpty else {
+            right = numberedRight
+            left = numberedLeft
+            orderedIndices = ids
+            return
+        }
+
+        let names = Dictionary(uniqueKeysWithValues: ids.compactMap { id -> (Int, String)? in
+            guard sortNames.indices.contains(id), let name = sortNames[id] else { return nil }
+            let key = Self.key(name)
+            return key.isEmpty ? nil : (id, key)
+        })
+        let available = Set(names.values)
+        func family(_ key: String) -> String {
+            for suffix in [" light", " lite"] where key.hasSuffix(suffix) {
+                let base = String(key.dropLast(suffix.count))
+                if available.contains(base) { return base }
+            }
+            return key
+        }
+        let sorted = ids.compactMap { id in
+            names[id].map { (id: id, name: $0, family: family($0)) }
+        }.sorted { a, b in
+            if a.family != b.family { return a.family.localizedStandardCompare(b.family) == .orderedAscending }
+            // A base comes before its Light variant, even if e.g. "Hour 2" also exists.
+            return a.name == a.family && b.name != b.family
+        }
+        let named = sorted.map(\.id)
+        let empty = ids.filter { names[$0] == nil }
+        orderedIndices = named + empty
+
+        // Keep the five columns populated as before. Move a cut to the edge of
+        // a family instead of splitting a pair between independently scrolling lists.
+        var display = [[Int]]()
+        var start = 0, blanks = 0, target = 0, capacity = 0
+        for (index, column) in columns.enumerated() {
+            capacity += column.count
+            target += column.filter { names[$0] != nil }.count
+            let minimum = max(start, capacity - empty.count)
+            let maximum = min(named.count, capacity - blanks)
+            var end = min(max(target, minimum), maximum)
+            if index + 1 < columns.count, end > start, end < named.count, sorted[end - 1].name == sorted[end].family,
+               sorted[end].name != sorted[end].family {
+                if end < maximum { end += 1 }
+                else if end > minimum { end -= 1 }
+                // With no empty buttons, let the paired column show one more and
+                // its neighbor one fewer. Never shrink a short column's viewport.
+                else if column.count >= 10, columns[index + 1].count > 10 { end += 1 }
+            }
+            let nextBlank = max(blanks, capacity - end)
+            display.append(Array(named[start..<end]) + Array(empty[blanks..<nextBlank]))
+            blanks = nextBlank
+            start = end
+        }
+        right = Array(display.prefix(numberedRight.count))
+        left = Array(display.dropFirst(numberedRight.count))
+    }
+
+    private static let separators = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "_-–—()[]"))
+
+    private static func key(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                     locale: Locale(identifier: "en_US_POSIX"))
+            .components(separatedBy: separators).filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
 

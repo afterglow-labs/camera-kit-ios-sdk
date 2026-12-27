@@ -284,20 +284,19 @@ public class CameraActionsView: UIView {
     public var lensButtonSortNames: [String?] = [] {
         didSet {
             guard oldValue != lensButtonSortNames else { return }
-            updateLensRows(.left)
-            updateLensRows(.right)
+            updateLensRows()
         }
     }
 
     public var visibleLensButtonCount = LensButtonSide.right.indices.count {
         didSet {
-            if oldValue != visibleLensButtonCount { updateLensRows(.right) }
+            if oldValue != visibleLensButtonCount { updateLensRows() }
         }
     }
 
     public var visibleLeftLensButtonCount = LensButtonSide.left.indices.count {
         didSet {
-            if oldValue != visibleLeftLensButtonCount { updateLensRows(.left) }
+            if oldValue != visibleLeftLensButtonCount { updateLensRows() }
         }
     }
 
@@ -305,11 +304,17 @@ public class CameraActionsView: UIView {
         side.visibleIndices(count: side == .left ? visibleLeftLensButtonCount : visibleLensButtonCount)
     }
 
-    private func updateLensRows(_ side: LensButtonSide) {
+    private func updateLensRows() {
+        let layout = LensButtonLayout(rightCount: visibleLensButtonCount, leftCount: visibleLeftLensButtonCount,
+                                      sortNames: lensButtonSortNames)
+        updateLensRows(.right, columns: layout.right)
+        updateLensRows(.left, columns: layout.left)
+    }
+
+    private func updateLensRows(_ side: LensButtonSide, columns: [[Int]]) {
         let panel = side == .left ? leftColumns : rightColumns
         let group = side == .left ? leftGroup : rightGroup
         let indices = visibleIndices(side)
-        let columns = side.columns(count: indices.count, sortNames: lensButtonSortNames)
         panel.configure(columns: columns, actions: lensButtonActionViews)
         let label = indices.count > 1 ? "1–\(indices.count)" : "1"
         group.toggleButton.setTitle(label, for: .normal)
@@ -962,7 +967,6 @@ extension CameraActionsView {
             leftGroup.widthAnchor.constraint(equalTo: buttonStackView.widthAnchor),
             rightGroup.widthAnchor.constraint(equalTo: lensButtonStackView.widthAnchor),
         ])
-        updateLensRows(.right)
-        updateLensRows(.left)
+        updateLensRows()
     }
 }

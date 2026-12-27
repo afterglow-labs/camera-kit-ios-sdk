@@ -281,6 +281,38 @@ final class CameraCaptureChromeLayoutTests: XCTestCase {
     }
 
     @MainActor
+    func testNameOrderMovesTheSameControlsAcrossRailsAndRestoresNumberOrder() throws {
+        let actions = laidOutCameraView().cameraActionsView
+        let columns = actions.subviews.compactMap { $0 as? LensButtonPanel }
+            .flatMap { $0.subviews.compactMap { $0 as? UIScrollView } }
+        let right = try XCTUnwrap(columns.first { $0.accessibilityIdentifier == "rightLensButtonScroll" })
+        let left = try XCTUnwrap(columns.first { $0.accessibilityIdentifier == "leftLensButtonScroll" })
+        func buttons(_ column: UIScrollView) -> [CameraConfigurableActionView] {
+            column.subviews.compactMap { $0 as? CameraConfigurableActionView }
+        }
+        let originalRight = buttons(right)
+        let originalLeft = buttons(left)
+        var names = [String?](repeating: nil, count: 500)
+        names[0] = "Golden Hour Light"
+        names[1] = "Bronze Gold"
+        names[20] = "Golden Hour"
+        names[21] = "Bronze Gold Light"
+        actions.lensButtonSortNames = names
+        XCTAssertEqual(Array(buttons(right).prefix(2)), [originalRight[1], originalLeft[1]])
+        XCTAssertEqual(Array(buttons(left).prefix(2)), [originalLeft[0], originalRight[0]])
+        XCTAssertEqual(Set(columns.flatMap(buttons)).count, 500)
+        actions.pinnedLensButtonRows = [21: 4]
+        XCTAssertEqual(actions.visibleLensButtonRow(at: 21), 4)
+        actions.visibleLeftLensButtonCount = 0
+        XCTAssertEqual(Array(buttons(right).prefix(2)), [originalRight[1], originalRight[0]])
+        actions.visibleLeftLensButtonCount = 200
+        XCTAssertEqual(actions.visibleLensButtonRow(at: 21), 4)
+        actions.lensButtonSortNames = []
+        XCTAssertEqual(buttons(right), originalRight)
+        XCTAssertEqual(actions.visibleLensButtonRow(at: 21), 4)
+    }
+
+    @MainActor
     func testPinsAndActiveButtonsLeaveTheOtherRowsScrollable() {
         var rows = LensColumnRows(count: 100)
         let start = -23

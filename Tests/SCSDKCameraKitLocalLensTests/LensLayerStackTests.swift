@@ -38,7 +38,7 @@ final class LensLayerStackTests: XCTestCase {
     }
 
 
-    func testColumnsUseVisibleAssignmentsAndSortEachSideWithoutRenumbering() {
+    func testColumnsUseVisibleAssignmentsWithoutRenumbering() {
         let right = LensButtonSide.right
         XCTAssertEqual(right.columns(count: 300).map(\.count), [100, 100, 100])
         XCTAssertEqual(LensButtonSide.left.columns(count: 200).map(\.count), [100, 100])
@@ -53,6 +53,47 @@ final class LensLayerStackTests: XCTestCase {
         XCTAssertEqual(Array(sorted.prefix(5)), [69, 3, 30, 1, 0])
         XCTAssertEqual(sorted.sorted(), right.indices)
         XCTAssertEqual(right.columns(count: 4, sortNames: names), [[3, 1, 0, 2]])
+    }
+
+    func testToolbarSortsBothSidesTogetherAndKeepsLightVariantsWithOriginals() {
+        var names = [String?](repeating: nil, count: 500)
+        names[0] = "Golden Hour – Light"
+        names[1] = "Bronze Gold"
+        names[2] = "Golden Hour 2"
+        names[3] = "Hidden"
+        names[20] = "golden  HOUR"
+        names[21] = " Bronze_Gold\u{a0}Light "
+        names[22] = "Bronze Gold Sunset"
+        let layout = LensButtonLayout(rightCount: 3, leftCount: 3, sortNames: names)
+        XCTAssertEqual(layout.orderedIndices, [1, 21, 22, 20, 0, 2])
+        XCTAssertEqual(layout.right, [[1, 21, 22]])
+        XCTAssertEqual(layout.left, [[20, 0, 2]])
+        XCTAssertEqual(LensButtonLayout(rightCount: 3, leftCount: 3).orderedIndices, [0, 1, 2, 20, 21, 22])
+        XCTAssertEqual(LensButtonLayout(rightCount: 0, leftCount: 3, sortNames: names).left, [[21, 22, 20]])
+        XCTAssertEqual(LensButtonLayout(rightCount: 3, leftCount: 0, sortNames: names).right, [[1, 2, 0]])
+    }
+
+    func testLightPairAtColumnBoundaryKeepsBothButtonsInOneScrollView() {
+        var names = [String?](repeating: nil, count: 500)
+        names[0] = "Golden Hour"
+        names[20] = "Golden Hour Light"
+        let sparse = LensButtonLayout(rightCount: 100, leftCount: 100, sortNames: names)
+        XCTAssertEqual(Array(sparse.right[0].prefix(2)), [0, 20])
+        XCTAssertEqual((sparse.right + sparse.left).map(\.count), [100, 100])
+
+        let all = LensButtonSide.allCases.flatMap(\.indices)
+        for (n, id) in all.enumerated() { names[id] = n < 299 ? "A \(n)" : "Z \(n)" }
+        names[all[299]] = "Bronze Gold Lite"
+        names[all[300]] = "Bronze Gold"
+        let full = LensButtonLayout(rightCount: 300, leftCount: 200, sortNames: names)
+        XCTAssertEqual(Array(full.right[2].suffix(2)), [all[300], all[299]])
+        XCTAssertEqual((full.right + full.left).map(\.count), [100, 100, 101, 99, 100])
+        XCTAssertEqual((full.right + full.left).flatMap { $0 }, full.orderedIndices)
+        XCTAssertEqual(full.orderedIndices.sorted(), Array(0..<500))
+        names[all[499]] = nil
+        let spare = LensButtonLayout(rightCount: 300, leftCount: 200, sortNames: names)
+        XCTAssertEqual(Array(spare.left[0].prefix(2)), [all[300], all[299]])
+        XCTAssertEqual((spare.right + spare.left).map(\.count), [100, 100, 100, 100, 100])
     }
 
     func testMovingAndSwappingPreservesTheActiveLensesInTapOrder() {
