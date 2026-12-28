@@ -844,7 +844,7 @@ extension CameraViewController {
     }
 
     private func startVideoRecording() {
-        guard !recordingActive, !recordingFinalizing else { return }
+        guard !recordingActive, !recordingFinalizing, cameraController.shouldBeginRecording?() != false else { return }
         recordingActive = true
         cameraView.setVideoCaptureButtonRecording(true)
         print("Start recording")

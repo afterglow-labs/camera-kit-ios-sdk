@@ -7,6 +7,61 @@ import XCTest
 /// Live microphone audio must reach recorders and streams without entering Camera Kit. Inside Camera Kit
 /// every microphone buffer waits for the Lens engine, and the capture system drops audio that waits too long.
 final class MicrophoneAudioRoutingTests: XCTestCase {
+    func testHostManagedPreviewLeavesMicFreeUntilNativeOutputsNeedIt() async throws {
+        let controller = CameraController(sessionConfig: SessionConfig(apiToken: "audio-ownership-test"),
+                                          applicationManagesAudio: true)
+        XCTAssertFalse(controller.captureSession.automaticallyConfiguresApplicationAudioSession)
+        let adapter = controller.makeCameraInput()
+        defer { withExtendedLifetime(adapter) {} }
+        let input = try XCTUnwrap(controller.deviceInput)
+        XCTAssertFalse(input.audioEnabled)
+        let preview = AudioOutputSpy(), recorder = AudioOutputSpy(), stream = AudioOutputSpy()
+        controller.cameraKit.add(output: preview)
+        let previewIdle = await controller.microphoneIsIdle()
+        XCTAssertTrue(previewIdle)
+        controller.add(output: recorder)
+        controller.add(output: stream)
+        let recordingIdle = await controller.microphoneIsIdle()
+        XCTAssertFalse(recordingIdle)
+        XCTAssertTrue(input.audioEnabled)
+        controller.remove(output: recorder)
+        let streamingIdle = await controller.microphoneIsIdle()
+        XCTAssertFalse(streamingIdle)
+        XCTAssertTrue(input.audioEnabled)
+        controller.remove(output: stream)
+        let released = await controller.microphoneIsIdle()
+        XCTAssertTrue(released)
+        XCTAssertFalse(input.audioEnabled)
+        controller.cameraKit.remove(output: preview)
+    }
+
+    func testDefaultCameraStillRequestsRecordingAudio() {
+        let controller = CameraController(sessionConfig: SessionConfig(apiToken: "default-audio-test"))
+        XCTAssertTrue(controller.captureSession.automaticallyConfiguresApplicationAudioSession)
+        XCTAssertTrue(controller.wantsMicrophoneCapture)
+    }
+
+    func testOpeningBrowserDuringRecordingPreservesMicAndReturnsItOnClose() async throws {
+        let controller = CameraController(sessionConfig: SessionConfig(apiToken: "audio-handoff-test"))
+        let output = AudioOutputSpy()
+        let adapter = controller.makeCameraInput()
+        defer { withExtendedLifetime(adapter) {} }
+        controller.add(output: output)
+        controller.setApplicationManagesAudio(true)
+        let recordingIdle = await controller.microphoneIsIdle()
+        XCTAssertFalse(recordingIdle)
+        XCTAssertTrue(controller.wantsMicrophoneCapture)
+        controller.remove(output: output)
+        let readyForWebKit = await controller.microphoneIsIdle()
+        XCTAssertTrue(readyForWebKit)
+        XCTAssertFalse(controller.captureSession.automaticallyConfiguresApplicationAudioSession)
+        controller.setApplicationManagesAudio(false)
+        let idleAfterClose = await controller.microphoneIsIdle()
+        XCTAssertFalse(idleAfterClose)
+        XCTAssertTrue(controller.captureSession.automaticallyConfiguresApplicationAudioSession)
+        XCTAssertTrue(controller.wantsMicrophoneCapture)
+    }
+
     // MARK: Adapter
 
     func testAdapterHandsMicrophoneAudioToItsHandlerInsteadOfCameraKit() throws {

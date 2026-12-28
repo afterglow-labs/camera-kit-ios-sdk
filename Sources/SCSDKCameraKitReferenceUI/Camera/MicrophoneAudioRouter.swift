@@ -26,6 +26,12 @@ final class MicrophoneAudioRouter {
         self.cameraKit = cameraKit
     }
 
+    var hasOutputs: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return outputs.contains { $0.output != nil }
+    }
+
     func add(_ output: Output) {
         lock.lock()
         defer { lock.unlock() }

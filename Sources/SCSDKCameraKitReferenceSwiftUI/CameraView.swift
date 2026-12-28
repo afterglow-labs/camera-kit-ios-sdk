@@ -1222,7 +1222,7 @@ struct LensFooter: View {
                 }
             }
         } else {
-            guard !state.recordingFinalizing else { return }
+            guard !state.recordingFinalizing, cameraController.shouldBeginRecording?() != false else { return }
             state.recording = true
             cameraController.startRecording()
         }

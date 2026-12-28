@@ -96,6 +96,14 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     /// A capture session we'll use for camera input.
     public let captureSession: AVCaptureSession
 
+    /// In host-managed mode the app owns AVAudioSession. The built-in camera
+    /// only captures sound while a microphone consumer is attached via add(output:).
+    private var applicationManagesAudio: Bool
+    private let originalAutomaticAudioConfiguration: Bool
+    private(set) weak var deviceInput: AVSessionInput?
+    /// Allow the host to decline a recording while another client owns the microphone.
+    public var shouldBeginRecording: (() -> Bool)?
+
     /// Whether Camera Kit is using a caller-supplied frame source instead of an AVCaptureDevice.
     public var usesExternalInput: Bool { configuredExternalInput != nil }
 
@@ -419,7 +427,8 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     public convenience init(
         sessionConfig: SessionConfig? = nil,
         externalInput: Input? = nil,
-        cameraPosition: AVCaptureDevice.Position = .front
+        cameraPosition: AVCaptureDevice.Position = .front,
+        applicationManagesAudio: Bool = false
     ) {
         // this is how you configure properties for a CameraKit Session
         // max size of lens content cache = 150 * 1024 * 1024 = 150MB
@@ -437,7 +446,8 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
             cameraKit: cameraKit,
             captureSession: captureSession,
             externalInput: externalInput,
-            cameraPosition: cameraPosition
+            cameraPosition: cameraPosition,
+            applicationManagesAudio: applicationManagesAudio
         )
     }
 
@@ -449,10 +459,16 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         cameraKit: CameraKitProtocol,
         captureSession: AVCaptureSession,
         externalInput: Input? = nil,
-        cameraPosition: AVCaptureDevice.Position = .front
+        cameraPosition: AVCaptureDevice.Position = .front,
+        applicationManagesAudio: Bool = false
     ) {
         self.cameraKit = cameraKit
         self.captureSession = captureSession
+        self.applicationManagesAudio = applicationManagesAudio
+        self.originalAutomaticAudioConfiguration = captureSession.automaticallyConfiguresApplicationAudioSession
+        if applicationManagesAudio && captureSession.usesApplicationAudioSession {
+            captureSession.automaticallyConfiguresApplicationAudioSession = false
+        }
         let microphoneAudioRouter = MicrophoneAudioRouter(cameraKit: cameraKit)
         self.microphoneAudioRouter = microphoneAudioRouter
         configuredExternalInput = externalInput.map {
@@ -598,7 +614,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
           */
 
         do {
-            try CameraKitAudioSession.activateForCameraRecording()
+            if !applicationManagesAudio { try CameraKitAudioSession.activateForCameraRecording() }
         } catch {
             print("[CameraKit Audio] Could not activate the video-recording audio session: \(error.localizedDescription)")
         }
@@ -654,19 +670,73 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     open func add(output: Output) {
         cameraKit.add(output: output)
         microphoneAudioRouter.add(output)
+        updateMicrophoneCapture()
     }
 
     /// Removes an output added with `add(output:)`.
     open func remove(output: Output) {
         microphoneAudioRouter.remove(output)
+        updateMicrophoneCapture()
         cameraKit.remove(output: output)
+    }
+
+    var wantsMicrophoneCapture: Bool { !applicationManagesAudio || microphoneAudioRouter.hasOutputs }
+
+    /// Hand audio to a host call without restarting the camera. Existing native
+    /// consumers keep their audio until the last one detaches.
+    public func setApplicationManagesAudio(_ enabled: Bool, restoreRecordingProfile: Bool = true) {
+        captureSessionQueue.async { [weak self] in
+            guard let self, applicationManagesAudio != enabled else { return }
+            applicationManagesAudio = enabled
+            if captureSession.usesApplicationAudioSession && originalAutomaticAudioConfiguration {
+                captureSession.automaticallyConfiguresApplicationAudioSession = !enabled
+            }
+            if !enabled && restoreRecordingProfile && cameraKitStarted && !microphoneAudioRouter.hasOutputs {
+                try? CameraKitAudioSession.activateForCameraRecording()
+            }
+            syncDeviceMicrophone()
+        }
+    }
+
+    private func syncDeviceMicrophone() {
+        guard let deviceInput else { return }
+        let enabled = wantsMicrophoneCapture
+        if deviceInput.audioEnabled != enabled { deviceInput.audioEnabled = enabled }
+    }
+
+    private func updateMicrophoneCapture() {
+        guard !usesExternalInput else { return }
+        captureSessionQueue.async { [weak self] in
+            guard let self, applicationManagesAudio else { return }
+            syncDeviceMicrophone()
+        }
+    }
+
+    /// Wait behind pending output changes before handing the microphone to another client.
+    public func microphoneIsIdle() async -> Bool {
+        await withCheckedContinuation { continuation in
+            checkDeviceMicrophone { continuation.resume(returning: $0) }
+        }
+    }
+
+    private func checkDeviceMicrophone(_ completion: @escaping (Bool) -> Void) {
+        captureSessionQueue.async { [self] in
+            let hasMic = captureSession.inputs.contains { input in
+                input.ports.contains { $0.mediaType == .audio }
+            }
+            completion(usesExternalInput ||
+                (!wantsMicrophoneCapture && deviceInput?.audioEnabled != true && !hasMic))
+        }
     }
 
     /// The input handed to Camera Kit. The built-in camera and a caller-supplied input both sit behind an
     /// adapter that sends their microphone audio to the outputs directly instead of into Camera Kit.
     func makeCameraInput() -> Input {
-        configuredExternalInput ?? ExternalInputCompatibilityAdapter(
-            source: AVSessionInput(session: captureSession),
+        if let configuredExternalInput { return configuredExternalInput }
+        let input = AVSessionInput(session: captureSession, audioEnabled: wantsMicrophoneCapture)
+        deviceInput = input
+        return ExternalInputCompatibilityAdapter(
+            source: input,
             microphoneAudioHandler: microphoneAudioRouter.deliver
         )
     }
