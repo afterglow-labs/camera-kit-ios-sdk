@@ -99,6 +99,8 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
     /// In host-managed mode the app owns AVAudioSession. The built-in camera
     /// only captures sound while a microphone consumer is attached via add(output:).
     private var applicationManagesAudio: Bool
+    /// Keep the host's route even when this controller captures its own microphone.
+    private let preservesApplicationAudioSession: Bool
     private let originalAutomaticAudioConfiguration: Bool
     private(set) weak var deviceInput: AVSessionInput?
     /// Allow the host to decline a recording while another client owns the microphone.
@@ -428,7 +430,8 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         sessionConfig: SessionConfig? = nil,
         externalInput: Input? = nil,
         cameraPosition: AVCaptureDevice.Position = .front,
-        applicationManagesAudio: Bool = false
+        applicationManagesAudio: Bool = false,
+        preservesApplicationAudioSession: Bool = false
     ) {
         // this is how you configure properties for a CameraKit Session
         // max size of lens content cache = 150 * 1024 * 1024 = 150MB
@@ -447,7 +450,8 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
             captureSession: captureSession,
             externalInput: externalInput,
             cameraPosition: cameraPosition,
-            applicationManagesAudio: applicationManagesAudio
+            applicationManagesAudio: applicationManagesAudio,
+            preservesApplicationAudioSession: preservesApplicationAudioSession
         )
     }
 
@@ -460,13 +464,15 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
         captureSession: AVCaptureSession,
         externalInput: Input? = nil,
         cameraPosition: AVCaptureDevice.Position = .front,
-        applicationManagesAudio: Bool = false
+        applicationManagesAudio: Bool = false,
+        preservesApplicationAudioSession: Bool = false
     ) {
         self.cameraKit = cameraKit
         self.captureSession = captureSession
         self.applicationManagesAudio = applicationManagesAudio
+        self.preservesApplicationAudioSession = preservesApplicationAudioSession
         self.originalAutomaticAudioConfiguration = captureSession.automaticallyConfiguresApplicationAudioSession
-        if applicationManagesAudio && captureSession.usesApplicationAudioSession {
+        if (applicationManagesAudio || preservesApplicationAudioSession) && captureSession.usesApplicationAudioSession {
             captureSession.automaticallyConfiguresApplicationAudioSession = false
         }
         let microphoneAudioRouter = MicrophoneAudioRouter(cameraKit: cameraKit)
@@ -614,7 +620,7 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
           */
 
         do {
-            if !applicationManagesAudio { try CameraKitAudioSession.activateForCameraRecording() }
+            if !applicationManagesAudio { try activateCameraAudio() }
         } catch {
             print("[CameraKit Audio] Could not activate the video-recording audio session: \(error.localizedDescription)")
         }
@@ -682,17 +688,26 @@ open class CameraController: NSObject, LensRepositoryGroupObserver, LensPrefetch
 
     var wantsMicrophoneCapture: Bool { !applicationManagesAudio || microphoneAudioRouter.hasOutputs }
 
+    func activateCameraAudio() throws {
+        if preservesApplicationAudioSession {
+            // The host already chose the category, Bluetooth options and preferred port.
+            try AVAudioSession.sharedInstance().setActive(true)
+        } else {
+            try CameraKitAudioSession.activateForCameraRecording()
+        }
+    }
+
     /// Hand audio to a host call without restarting the camera. Existing native
     /// consumers keep their audio until the last one detaches.
     public func setApplicationManagesAudio(_ enabled: Bool, restoreRecordingProfile: Bool = true) {
         captureSessionQueue.async { [weak self] in
             guard let self, applicationManagesAudio != enabled else { return }
             applicationManagesAudio = enabled
-            if captureSession.usesApplicationAudioSession && originalAutomaticAudioConfiguration {
+            if !preservesApplicationAudioSession && captureSession.usesApplicationAudioSession && originalAutomaticAudioConfiguration {
                 captureSession.automaticallyConfiguresApplicationAudioSession = !enabled
             }
             if !enabled && restoreRecordingProfile && cameraKitStarted && !microphoneAudioRouter.hasOutputs {
-                try? CameraKitAudioSession.activateForCameraRecording()
+                try? activateCameraAudio()
             }
             syncDeviceMicrophone()
         }

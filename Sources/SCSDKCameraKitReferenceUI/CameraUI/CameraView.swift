@@ -163,6 +163,12 @@ open class CameraView: UIView {
         label.accessibilityIdentifier = CameraElements.lensLabel.id
         label.font = .preferredFont(forTextStyle: .headline)
         label.textColor = .white
+        label.textAlignment = .center
+        label.numberOfLines = 2
+        label.layer.shadowColor = UIColor.black.cgColor
+        label.layer.shadowOpacity = 1
+        label.layer.shadowRadius = 2
+        label.layer.shadowOffset = CGSize(width: 0, height: 1)
         label.translatesAutoresizingMaskIntoConstraints = false
 
         return label
@@ -575,6 +581,7 @@ extension CameraView {
         NSLayoutConstraint.activate([
             topConstraint,
             lensLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+            lensLabel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.74),
         ])
     }
 

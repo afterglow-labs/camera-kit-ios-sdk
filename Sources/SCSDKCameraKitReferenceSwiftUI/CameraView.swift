@@ -58,6 +58,7 @@ public struct CameraView: View {
     private let lensButtonSortNames: [String?]
     private let captureButtonsInToolbar: Bool
     private let contentTopInset: CGFloat
+    private let previewOverlay: AnyView?
     private let showsSnapAttribution: Bool
     private let sideControlsAppearance: CameraActionsView.Appearance
 
@@ -85,6 +86,7 @@ public struct CameraView: View {
         lensButtonSortNames: [String?] = [],
         captureButtonsInToolbar: Bool = false,
         contentTopInset: CGFloat = 0,
+        previewOverlay: AnyView? = nil,
         showsSnapAttribution: Bool = true,
         sideControlsAppearance: CameraActionsView.Appearance = .standard
     ) {
@@ -111,6 +113,7 @@ public struct CameraView: View {
         self.lensButtonSortNames = lensButtonSortNames
         self.captureButtonsInToolbar = captureButtonsInToolbar
         self.contentTopInset = contentTopInset
+        self.previewOverlay = previewOverlay
         self.showsSnapAttribution = showsSnapAttribution
         self.sideControlsAppearance = sideControlsAppearance
     }
@@ -138,6 +141,8 @@ public struct CameraView: View {
                     lensUIClearance: metrics.lensUIControlsClearance
                 )
                 .edgesIgnoringSafeArea(.all)
+                // Host chrome belongs between the preview and the interactive lens controls.
+                previewOverlay?.allowsHitTesting(false)
                 if cameraKitControlsVisible {
                     CameraInclusiveControlsRepresentable(
                         state: state,
@@ -159,19 +164,23 @@ public struct CameraView: View {
                     .edgesIgnoringSafeArea(.all)
                     .transition(.opacity)
                 }
-                if captureChromeVisible {
+                if captureChromeVisible || cameraKitControlsVisible {
                     VStack {
                         LensHeader(lensName: state.activeLensDisplayName)
                             .padding(.top, max(contentTopInset, proxy.safeAreaInsets.top) + metrics.lensLabelTopInset)
-                        MessageView(
-                            lensName: state.activeLensDisplayName,
-                            lensID: state.activeLensDisplayID,
-                            showing: state.showingMessage
-                        )
+                        if captureChromeVisible && lensCarouselVisible {
+                            MessageView(
+                                lensName: state.activeLensDisplayName,
+                                lensID: state.activeLensDisplayID,
+                                showing: state.showingMessage
+                            )
+                        }
                         Spacer()
                     }
                     .edgesIgnoringSafeArea(.top)
                     .transition(.opacity)
+                }
+                if captureChromeVisible {
                     if toolbarAtTop {
                         VStack(spacing: 0) {
                             Color.clear.frame(height: hostTopInset + 4 * metrics.scale)
@@ -1070,20 +1079,25 @@ struct LensHeader: View {
 
     var body: some View {
         Text(lensName)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, alignment: .center)
             .font(.headline)
             .foregroundColor(.white)
-            .padding(.horizontal)
+            .shadow(color: .black, radius: 2, y: 1)
+            .padding(.horizontal, 52)
             .opacity(visible ? 1 : 0)
             .allowsHitTesting(false)
-            .onAppear(perform: show)
-            .onChange(of: lensName) { _ in show() }
+            .onAppear { show(lensName) }
+            // The iOS 14 change handler can capture the previous view's lensName.
+            .onChange(of: lensName) { newName in show(newName) }
     }
 
-    private func show() {
+    private func show(_ name: String) {
         showGeneration &+= 1
         let generation = showGeneration
-        visible = !lensName.isEmpty
+        visible = !name.isEmpty
         guard visible else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + CameraCaptureChromeLayout.lensTitleVisibleDuration) {
             guard generation == showGeneration else { return }

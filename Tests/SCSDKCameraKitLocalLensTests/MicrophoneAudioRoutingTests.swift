@@ -7,6 +7,32 @@ import XCTest
 /// Live microphone audio must reach recorders and streams without entering Camera Kit. Inside Camera Kit
 /// every microphone buffer waits for the Lens engine, and the capture system drops audio that waits too long.
 final class MicrophoneAudioRoutingTests: XCTestCase {
+    func testCameraAndBrowserKeepHostBluetoothOptionsAndEarpieceChoice() async throws {
+        let session = AVAudioSession.sharedInstance()
+        let old = (session.category, session.mode, session.categoryOptions)
+        defer {
+            try? session.setActive(false)
+            try? session.setCategory(old.0, mode: old.1, options: old.2)
+        }
+        try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP])
+        let controller = CameraController(sessionConfig: SessionConfig(apiToken: "route-handoff-test"),
+                                          preservesApplicationAudioSession: true)
+        XCTAssertFalse(controller.captureSession.automaticallyConfiguresApplicationAudioSession)
+        XCTAssertTrue(controller.wantsMicrophoneCapture)
+        try controller.activateCameraAudio()
+        XCTAssertTrue(session.categoryOptions.contains(.allowBluetoothHFP))
+        XCTAssertFalse(session.categoryOptions.contains(.defaultToSpeaker))
+        controller.setApplicationManagesAudio(true)
+        let idle = await controller.microphoneIsIdle()
+        XCTAssertTrue(idle)
+        controller.setApplicationManagesAudio(false)
+        let idleAfterClose = await controller.microphoneIsIdle()
+        XCTAssertFalse(idleAfterClose)
+        XCTAssertFalse(controller.captureSession.automaticallyConfiguresApplicationAudioSession)
+        XCTAssertTrue(session.categoryOptions.contains(.allowBluetoothHFP))
+        XCTAssertFalse(session.categoryOptions.contains(.defaultToSpeaker))
+    }
+
     func testHostManagedPreviewLeavesMicFreeUntilNativeOutputsNeedIt() async throws {
         let controller = CameraController(sessionConfig: SessionConfig(apiToken: "audio-ownership-test"),
                                           applicationManagesAudio: true)
