@@ -66,20 +66,26 @@ public class CameraActionsView: UIView {
         return view
     }()
 
-    /// Sets up the flash toggle button for front flash.
-    public func setupFlashToggleButtonForFront() {
-        flashActionView.configurable = true
-        flashActionView.toggleButton.setImage(
-            flashToggleButtonBaseSelectedImage?.circleHighlightedImage(radius: 20), for: .selected
-        )
-        applyIconTint()
-    }
+    private var frontFlash: Bool?
+    private weak var flashSource: UIImage?
 
-    /// Sets up the flash toggle button for back flash.
-    public func setupFlashToggleButtonForBack() {
-        flashActionView.configurable = false
-        flashActionView.toggleButton.setImage(flashToggleButtonBaseSelectedImage, for: .selected)
-        applyIconTint()
+    public func setupFlashToggleButtonForFront() { configureFlash(front: true) }
+
+    public func setupFlashToggleButtonForBack() { configureFlash(front: false) }
+
+    /// Called on every host update. A camera flip changes only the selected
+    /// flash artwork. A theme change still tints the entire toolbar separately.
+    private func configureFlash(front: Bool) {
+        let source = flashToggleButtonBaseSelectedImage
+        guard frontFlash != front || flashSource !== source else { return }
+        frontFlash = front
+        flashSource = source
+        flashActionView.configurable = front
+        let image = front ? source?.circleHighlightedImage(radius: 20) : source
+        flashActionView.toggleButton.setImage(
+            image?.withRenderingMode(.alwaysTemplate).withTintColor(appearance.selectedIconTint, renderingMode: .alwaysOriginal),
+            for: .selected
+        )
     }
 
     /// View with buttons to enable/disable the tone map adjustment and control the intensity of the adjustment.
@@ -304,11 +310,21 @@ public class CameraActionsView: UIView {
         side.visibleIndices(count: side == .left ? visibleLeftLensButtonCount : visibleLensButtonCount)
     }
 
+    private var showsLensSlots: Bool { visibleLensButtonCount > 0 || visibleLeftLensButtonCount > 0 }
+    private weak var deferredLensController: CameraController?
+    private var lensTintPending = false
+
     private func updateLensRows() {
         let layout = LensButtonLayout(rightCount: visibleLensButtonCount, leftCount: visibleLeftLensButtonCount,
                                       sortNames: lensButtonSortNames)
         updateLensRows(.right, columns: layout.right)
         updateLensRows(.left, columns: layout.left)
+        guard showsLensSlots else { return }
+        if let controller = deferredLensController {
+            deferredLensController = nil
+            syncLensButtons(with: controller)
+        }
+        if lensTintPending { tintLensSlots() }
     }
 
     private func updateLensRows(_ side: LensButtonSide, columns: [[Int]]) {
@@ -501,10 +517,7 @@ public class CameraActionsView: UIView {
             group.toggleButton.setTitleColor(appearance.iconTint, for: .normal)
             group.toggleButton.setTitleColor(appearance.selectedIconTint, for: .selected)
         }
-        for (index, action) in lensButtonActionViews.enumerated() {
-            action.iconOutline = appearance.iconOutline
-            renderLensButton(at: index, button: action.toggleButton)
-        }
+        tintLensSlots()
         for button in [flipCameraButton] + actionViews.flatMap({ [$0.toggleButton, $0.configurationButton] }) {
             button.tintColor = appearance.iconTint
             for (state, color) in [(UIControl.State.normal, appearance.iconTint), (.selected, appearance.selectedIconTint)] {
@@ -528,6 +541,15 @@ public class CameraActionsView: UIView {
             for: .selected
         )
         setNeedsLayout()
+    }
+
+    private func tintLensSlots() {
+        lensTintPending = !showsLensSlots
+        guard showsLensSlots else { return }
+        for (index, action) in lensButtonActionViews.enumerated() {
+            action.iconOutline = appearance.iconOutline
+            renderLensButton(at: index, button: action.toggleButton)
+        }
     }
 
     /// Anchor both side stacks to the host toolbar's edge.
@@ -740,6 +762,12 @@ public class CameraActionsView: UIView {
         lensAudioActionView.toggleButton.isSelected = controller.isLensAudioMuted
         lensAudioActionView.toggleButton.accessibilityLabel =
             controller.isLensAudioMuted ? "Unmute Lens Audio" : "Mute Lens Audio"
+        // The host may supply its own buttons. Audio is independent of the
+        // built-in panels. Catch up on their current state when shown again.
+        guard showsLensSlots else {
+            deferredLensController = controller
+            return
+        }
         let state = controller.lensButtonState
         let buttons = lensButtonActionViews.map(\.toggleButton)
         let active = Set(state.enabled.filter { state.lenses[$0] != nil })
